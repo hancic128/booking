@@ -33,8 +33,15 @@ export function openDb(path = process.env.DB_PATH || DEFAULT_PATH) {
     CREATE TABLE IF NOT EXISTS bookings (
       id         TEXT PRIMARY KEY,
       name       TEXT NOT NULL,
+      title      TEXT NOT NULL DEFAULT '',
       company    TEXT NOT NULL,
       contact    TEXT NOT NULL,
+      identity   TEXT NOT NULL DEFAULT '',
+      industry   TEXT NOT NULL DEFAULT '',
+      business   TEXT NOT NULL DEFAULT '',
+      position   TEXT NOT NULL DEFAULT '',
+      wechat     TEXT NOT NULL DEFAULT '',
+      email      TEXT NOT NULL DEFAULT '',
       problem    TEXT NOT NULL,
       consent    INTEGER NOT NULL DEFAULT 0,
       slot       TEXT NOT NULL,
@@ -48,6 +55,21 @@ export function openDb(path = process.env.DB_PATH || DEFAULT_PATH) {
       ON bookings(slot) WHERE status <> 'cancelled';
     CREATE INDEX IF NOT EXISTS idx_bookings_slot ON bookings(slot);
   `);
+
+  // 老库迁移：预约信息从「一个 contact / company」拆成结构化字段。
+  const columns = new Set(db.prepare('PRAGMA table_info(bookings)').all().map((r) => r.name));
+  const extra = [
+    ['title', "TEXT NOT NULL DEFAULT ''"],
+    ['identity', "TEXT NOT NULL DEFAULT ''"],
+    ['industry', "TEXT NOT NULL DEFAULT ''"],
+    ['business', "TEXT NOT NULL DEFAULT ''"],
+    ['position', "TEXT NOT NULL DEFAULT ''"],
+    ['wechat', "TEXT NOT NULL DEFAULT ''"],
+    ['email', "TEXT NOT NULL DEFAULT ''"],
+  ];
+  for (const [name, def] of extra) {
+    if (!columns.has(name)) db.exec(`ALTER TABLE bookings ADD COLUMN ${name} ${def}`);
+  }
   return db;
 }
 

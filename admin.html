@@ -484,8 +484,18 @@
       p.textContent = text;
       card.appendChild(p);
     };
-    line(b.name + ' · ' + b.company);
-    line('联系：' + b.contact);
+    const fullName = (b.name || '') + (b.title || '');
+    const identity = b.identity === 'company' ? '企业' : b.identity === 'individual' ? '个人' : (b.company || '');
+    line(fullName + ' · ' + identity);
+    if (b.industry) line('行业：' + b.industry);
+    if (b.business) line('业务：' + b.business);
+    if (b.position) line('职位：' + b.position);
+    if (b.wechat || b.email) {
+      if (b.wechat) line('微信：' + b.wechat);
+      if (b.email) line('邮箱：' + b.email);
+    } else if (b.contact) {
+      line('联系：' + b.contact);
+    }
 
     const problem = document.createElement('p');
     problem.className = 'bk-problem';

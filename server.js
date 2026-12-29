@@ -21,6 +21,10 @@ const TIME_RE = /^([01]\d|2[0-3]):(00|30)$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SLOT_RE = /^\d{4}-\d{2}-\d{2} ([01]\d|2[0-3]):[0-5]\d$/;
 const STATUSES = new Set(['pending', 'confirmed', 'cancelled']);
+const MIN_PROBLEM_LEN = 40;
+const BOOKING_RATE_LIMIT = Number(process.env.BOOKING_RATE_LIMIT || 8);
+const BOOKING_RATE_WINDOW_MS = Number(process.env.BOOKING_RATE_WINDOW_MS || 10 * 60 * 1000);
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // ---------- 基础工具 ----------
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -202,16 +206,52 @@ function normalizeBooking(body) {
   if (!body || typeof body !== 'object') throw badRequest('请求格式不对');
   const str = (v) => (typeof v === 'string' ? v.trim() : '');
   const name = str(body.name);
-  const company = str(body.company);
-  const contact = str(body.contact);
+  const title = str(body.title);
+  const identity = str(body.identity);
+  let industry = str(body.industry);
+  let business = str(body.business);
+  let position = str(body.position);
+  const wechat = str(body.wechat);
+  const email = str(body.email);
   const problem = str(body.problem);
   const slot = str(body.slot);
+
   if (!name || name.length > 60) throw badRequest('称呼不能为空，且不超过 60 字');
-  if (!company || company.length > 100) throw badRequest('公司 / 行业不能为空，且不超过 100 字');
-  if (!contact || contact.length > 120) throw badRequest('联系方式不能为空，且不超过 120 字');
-  if (!problem || problem.length > 1000) throw badRequest('问题不能为空，且不超过 1000 字');
+  if (!['先生', '女士'].includes(title)) throw badRequest('请选择先生或女士');
+  if (!['company', 'individual'].includes(identity)) throw badRequest('请选择企业或个人');
+  if (identity === 'company') {
+    if (!industry) throw badRequest('请选择行业');
+    if (!business) throw badRequest('请填写业务');
+    if (!position) throw badRequest('请选择职位');
+    if (industry.length > 60 || business.length > 120 || position.length > 60) {
+      throw badRequest('行业 / 业务 / 职位内容过长');
+    }
+  } else {
+    industry = '';
+    business = '';
+    position = '';
+  }
+  if (!wechat && !email) throw badRequest('微信和邮箱至少填一个');
+  if (wechat.length > 120) throw badRequest('微信号不能超过 120 字');
+  if (email.length > 120) throw badRequest('邮箱不能超过 120 字');
+  if (email && !EMAIL_RE.test(email)) throw badRequest('邮箱格式不对');
+  if (!problem) throw badRequest('请填写最想解决的问题');
+  if (problem.length < MIN_PROBLEM_LEN) {
+    throw badRequest(`问题描述不够具体，请至少写 ${MIN_PROBLEM_LEN} 字，说明现状、已尝试的方法和期望结果`);
+  }
+  if (problem.length > 1000) throw badRequest('问题不能超过 1000 字');
   if (!SLOT_RE.test(slot)) throw badRequest('时段格式不对');
-  return { name, company, contact, problem, slot, consent: body.consent ? 1 : 0 };
+
+  // company / contact 保留给旧数据/旧展示兼容；新字段才是结构化的信息来源。
+  const company = identity === 'company' ? '企业' : '个人';
+  const contact = [
+    wechat ? '微信：' + wechat : '',
+    email ? '邮箱：' + email : '',
+  ].filter(Boolean).join('；');
+  return {
+    name, title, company, contact, identity, industry, business, position,
+    wechat, email, problem, slot, consent: body.consent ? 1 : 0,
+  };
 }
 
 function bookingPayload(row) {
@@ -255,7 +295,7 @@ async function handler(req, res) {
 
     // 提交预约
     if (path === '/api/bookings' && method === 'POST') {
-      if (rateLimited('booking:' + ip, 8, 10 * 60 * 1000)) {
+      if (rateLimited('booking:' + ip, BOOKING_RATE_LIMIT, BOOKING_RATE_WINDOW_MS)) {
         return send(res, 429, { error: '提交太频繁，请稍后再试' });
       }
       const body = normalizeBooking(await readBody(req));
@@ -271,9 +311,13 @@ async function handler(req, res) {
       const now = nowIso();
       try {
         db.prepare(
-          `INSERT INTO bookings (id, name, company, contact, problem, consent, slot, slot_end, status, created_at, updated_at, ip)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
-        ).run(id, body.name, body.company, body.contact, body.problem, body.consent, body.slot, addMinutes(time, 60), 'pending', now, now, ip);
+          `INSERT INTO bookings (id, name, title, company, contact, identity, industry, business, position, wechat, email, problem, consent, slot, slot_end, status, created_at, updated_at, ip)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+        ).run(
+          id, body.name, body.title, body.company, body.contact, body.identity,
+          body.industry, body.business, body.position, body.wechat, body.email,
+          body.problem, body.consent, body.slot, addMinutes(time, 60), 'pending', now, now, ip
+        );
       } catch (err) {
         if (String(err && err.message).includes('UNIQUE')) {
           return send(res, 409, { error: '这个时段刚被约走，请换一个时间' });
