@@ -16,7 +16,7 @@
   待确认 → 已确认 → 已完成，待确认/已确认可取消（必填理由），已取消可恢复，已完成可重新打开；
   可约时间（`:00/:30`，60 分钟）、关闭日期、提前开放天数（最小 3）、通知渠道配置。
 - 服务端 `server.js` / `db.js`：预约码、状态机、60 分钟区间重叠检测、取消理由、访客查询/取消 API。
-- 邮件：`mailer.js` 用 163 SMTP 发送预约成功/确认/完成/取消/恢复/重新打开邮件；含预约码和访客页链接。
+- 邮件：`mailer.js` 优先用腾讯云 SES 模板 247598（`noreply@mail.hancic.site`）发送预约成功/确认/完成/取消/恢复/重新打开邮件，失败回退 163 SMTP；含预约码和访客页链接。
 - 通知：通过 Bluebird 通用来源 `booking` 推送到 BarkOnMyIPhone + AIWebChat；
   后台「通知」页可勾选 Bluebird 渠道（Bluebird 已加 source token 保护的 `/hooks/<来源>/channels` 接口）。
 - 部署：bj 容器 `booking`（`127.0.0.1:8790`，加入 `nginx_default`），数据 `/root/apps/booking/data/`；
@@ -29,8 +29,7 @@
 ## 下一步（可选）
 
 1. 定期备份 `/root/apps/booking/data/`。
-2. 腾讯云 SES 模板 247598（`hancic-booking-notify-2`）审核通过后，可把发件人从 163 切到
-   `noreply@mail.hancic.site`。
+2. 邮件已切到腾讯云 SES（模板 247598）；如以后模板改了，记得更新 `MAIL_SES_TEMPLATE_ID`。
 3. 如需更细的限速 / 管理员操作审计，可在应用内补。
 4. 首页 `home.hancic.site` 如需应用卡片，再在 hancic-nginx 的 `apps.json` / `$health_host` 中加。
 

@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, getSettings, saveSettings, nowIso } from './db.js';
-import { sendMail } from './mailer.js';
+import { sendMail, sendSesTemplateMail } from './mailer.js';
 
 const PORT = Number(process.env.PORT || 8790);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -467,6 +467,26 @@ function bookingEmailContent(row, action) {
 async function sendUserEmail(row, action) {
   if (!row || !row.email) return;
   const { subject, text, html } = bookingEmailContent(row, action);
+  const templateId = process.env.MAIL_SES_TEMPLATE_ID || '';
+  if (process.env.MAIL_SES_SECRET_ID && process.env.MAIL_SES_SECRET_KEY && process.env.MAIL_SES_FROM && templateId) {
+    try {
+      const fullName = (row.name || '') + (row.title || '');
+      await sendSesTemplateMail({
+        to: row.email,
+        subject,
+        templateId,
+        templateData: {
+          code: row.code || '',
+          time: row.slot + '–' + (row.slot_end || ''),
+          status: statusLabel(row.status),
+          name: fullName,
+        },
+      });
+      return;
+    } catch (err) {
+      console.warn('SES 邮件发送失败，回退 SMTP：' + (err && err.message ? err.message : err));
+    }
+  }
   try {
     await sendMail({ to: row.email, subject, text, html });
   } catch (err) {

@@ -2,7 +2,7 @@
 // 环境变量：MAIL_SMTP_HOST / MAIL_SMTP_PORT / MAIL_SMTP_USER / MAIL_SMTP_PASS
 //           MAIL_FROM / MAIL_FROM_NAME
 import tls from 'node:tls';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash, createHmac } from 'node:crypto';
 
 function wrap76(s) {
   const parts = [];
@@ -154,4 +154,71 @@ export async function sendMail({ to, subject, text, html }) {
   } finally {
     socket.end();
   }
+}
+
+
+// ---------- 腾讯云 SES（模板发送；用 blog 的 SES 凭据，发件人 noreply@mail.hancic.site） ----------
+function sha256Hex(s) {
+  return createHash('sha256').update(s).digest('hex');
+}
+
+function hmacSha256(key, msg) {
+  return createHmac('sha256', key).update(msg).digest();
+}
+
+export async function sendSesTemplateMail({ to, subject, templateId, templateData }) {
+  const sid = process.env.MAIL_SES_SECRET_ID || '';
+  const skey = process.env.MAIL_SES_SECRET_KEY || '';
+  const region = process.env.MAIL_SES_REGION || 'ap-hongkong';
+  const from = process.env.MAIL_SES_FROM || '';
+  const fromName = process.env.MAIL_SES_FROM_NAME || '';
+  const endpoint = process.env.MAIL_SES_ENDPOINT || 'https://ses.tencentcloudapi.com/';
+  const host = 'ses.tencentcloudapi.com';
+  const version = '2020-10-02';
+  if (!sid || !skey || !from || !templateId || !to) return false;
+
+  const body = {
+    FromEmailAddress: fromName ? fromName + ' <' + from + '>' : from,
+    Destination: [to],
+    Subject: subject,
+    Template: {
+      TemplateID: Number(templateId),
+      TemplateData: JSON.stringify(templateData || {}),
+    },
+  };
+  const payload = JSON.stringify(body);
+  const timestamp = Math.floor(Date.now() / 1000);
+  const date = new Date(timestamp * 1000).toISOString().slice(0, 10);
+  const contentType = 'application/json; charset=utf-8';
+  const canonicalHeaders = 'content-type:' + contentType + '\nhost:' + host + '\n';
+  const signedHeaders = 'content-type;host';
+  const canonicalRequest = 'POST\n/\n\n' + canonicalHeaders + '\n' + signedHeaders + '\n' + sha256Hex(payload);
+  const scope = date + '/ses/tc3_request';
+  const stringToSign = 'TC3-HMAC-SHA256\n' + timestamp + '\n' + scope + '\n' + sha256Hex(canonicalRequest);
+  const secretDate = hmacSha256('TC3' + skey, date);
+  const secretService = hmacSha256(secretDate, 'ses');
+  const secretSigning = hmacSha256(secretService, 'tc3_request');
+  const signature = createHmac('sha256', secretSigning).update(stringToSign).digest('hex');
+  const authorization = 'TC3-HMAC-SHA256 Credential=' + sid + '/' + scope + ', SignedHeaders=' + signedHeaders + ', Signature=' + signature;
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: authorization,
+      'Content-Type': contentType,
+      Host: host,
+      'X-TC-Action': 'SendEmail',
+      'X-TC-Version': version,
+      'X-TC-Timestamp': String(timestamp),
+      'X-TC-Region': region,
+    },
+    body: payload,
+    signal: AbortSignal.timeout(10000),
+  });
+  let data = null;
+  try { data = await res.json(); } catch { /* ignore */ }
+  const err = data && data.Response && data.Response.Error;
+  if (err) throw new Error('腾讯云 SES 返回 ' + err.Code + ': ' + err.Message);
+  if (!res.ok) throw new Error('腾讯云 SES HTTP ' + res.status);
+  return true;
 }

@@ -76,7 +76,9 @@ Node 版本要求 ≥ 22.5（`node:sqlite`）。当前线上镜像是 Node 24。
 | `NOTIFY_WEBHOOK_URL` / `NOTIFY_WEBHOOK_TOKEN` | Bluebird 通用来源的 webhook 地址和 token；用于管理员通知和后台配置渠道 |
 | `MAIL_SMTP_HOST` / `MAIL_SMTP_PORT` | SMTP over TLS，当前 `smtp.163.com:465` |
 | `MAIL_SMTP_USER` / `MAIL_SMTP_PASS` | SMTP 登录账号和授权码 |
-| `MAIL_FROM` / `MAIL_FROM_NAME` | 发件地址和发件人显示名 |
+| `MAIL_FROM` / `MAIL_FROM_NAME` | SMTP 发件地址和发件人显示名（回退方案） |
+| `MAIL_SES_SECRET_ID` / `MAIL_SES_SECRET_KEY` / `MAIL_SES_REGION` | 腾讯云 SES 凭据与区域（优先使用） |
+| `MAIL_SES_FROM` / `MAIL_SES_FROM_NAME` / `MAIL_SES_TEMPLATE_ID` | SES 发件地址、显示名和模板 ID（当前 `noreply@mail.hancic.site` / 247598） |
 | `TLS_CERT` / `TLS_KEY` | 本地调试 HTTPS（线上 TLS 由 nginx 终结） |
 
 ## 预约流程（5 步）
@@ -131,11 +133,11 @@ cancelled（已取消）
 ## 邮件
 
 - 访客预约后立即发邮件；管理员确认、完成、取消、恢复、重新打开时都会再发状态邮件。
-- 邮件包含预约码、预约信息页链接、时间、状态、称呼、公司字段、联系方式、问题、备注、
-  取消理由（若有）。
-- 当前使用 163 邮箱 SMTP 发信（`MAIL_SMTP_*`）；Gmail 收件测试会进垃圾箱（发件人是个人 163 邮箱）。腾讯云 SES 自定义内容权限未开通，
-  新建的预约邮件模板（ID 247598，`hancic-booking-notify-2`）仍在审核中，审核通过后可以切换到 `noreply@mail.hancic.site`。
-- 邮件发送失败只记日志，不影响预约主流程；未配置 `MAIL_SMTP_*` 时静默跳过。
+- 邮件包含预约码、预约信息页链接、预约时间、当前状态、称呼；公司字段 / 联系方式 / 问题 / 取消理由
+  在预约信息页里查看。
+- 优先使用腾讯云 SES 模板 247598（发件人 `noreply@mail.hancic.site`，Gmail 实测进收件箱）；
+  SES 不可用时回退 163 SMTP（`MAIL_SMTP_*`）。
+- 邮件发送失败只记日志，不影响预约主流程；未配置 SMTP / SES 时静默跳过。
 
 ## 已知行为
 
