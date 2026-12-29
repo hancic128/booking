@@ -1,16 +1,18 @@
 # 数据 × AI 免费咨询预约
 
-公开预约页 + 管理后台，一个零外部依赖的 Node 服务（内置 `node:http` + `node:sqlite`）。
+公开预约页 + 管理后台，一个零外部依赖的 Node 服务（内置 `node:http` + `node:sqlite`，邮件用自己实现的极简 SMTP）。
 页面按移动端优先设计，链接可以直接贴到评论区。
 
 **线上地址：<https://consult.hancic.site>**（部署在 bj，nginx + Authelia SSO 保护后台）
 
 ```
 booking/
-  index.html      公开预约页（移动端优先，5 步流程）
-  admin.html      管理后台（预约日历 / 可约时间）
-  server.js       HTTP 服务：页面 + API
-  db.js           SQLite 表结构与设置读写
+  index.html      公开预约页（移动端优先，5 步流程，右下角嵌二维码）
+  booking.html    访客侧预约信息页（/booking/<预约码>，看状态 / 取消填理由）
+  admin.html      管理后台（预约 / 可约时间 / 通知）
+  server.js       HTTP 服务：页面 + API + 预约状态机 + 冲突检测
+  db.js           SQLite 表结构、设置与老库迁移
+  mailer.js       极简 SMTP over TLS 发信（零依赖）
   test.mjs        接口端到端测试
   ui.js           自定义下拉控件（替代原生 select，两个页面共用）
   qr.png / qr.svg 预约页二维码（公开可访问：/qr.png、/qr.svg）
@@ -35,22 +37,16 @@ booking/
 `repository_dispatch` 给 app-deploy 完成镜像搬运、`docker compose up -d` 和健康检查。
 需要仓库 secret `APP_DEPLOY_DISPATCH_TOKEN`。
 
-备份：拷贝 bj 上 `/root/apps/booking/data/` 即可（SQLite WAL 需连 `-wal`/`-shm` 一起拷，
-或先 `docker exec booking node -e "..."` 做 checkpoint，停机拷贝最稳妥）。
-
 ## 认证（关键）
 
 **应用里没有登录。** 访问控制放在前置 nginx，用 `oauth2-proxy` + Authelia 统一 SSO：
 
 | 路径 | 访问控制 |
 |---|---|
-| `/`、`/api/slots`、`/api/bookings`、`/api/health`、`/qr.png`、`/qr.svg` | 公开，不需要登录 |
+| `/`、`/api/slots`、`/api/bookings`、`/api/health`、`/qr.png`、`/qr.svg` | 公开 |
+| `/booking/<预约码>`、`/api/bookings/<预约码>`、`/api/bookings/<预约码>/cancel` | 公开，预约码即能力凭据 |
 | `/admin`、`/admin/`、`/admin.html` | 必须 SSO，未登录跳 `auth.hancic.site` |
 | `/api/admin/*` | 必须 SSO，未登录直接 401 JSON |
-
-对应 nginx 配置在 `hancic128/hancic-nginx` 的 `templates/site.conf.template`
-（`consult.hancic.site` server 块）。注意 `/admin.html` 和 `/admin/` 也映射到后台页面，
-必须一起保护（已 301 到 `/admin` 再走鉴权）。
 
 **应用端口不要暴露到公网**：compose 只发布 `127.0.0.1:8790`，nginx 通过
 `nginx_default` 网络按容器名访问。本地直接跑（没有 nginx）时后台是开放的，仅用于开发测试。
@@ -71,59 +67,84 @@ Node 版本要求 ≥ 22.5（`node:sqlite`）。当前线上镜像是 Node 24。
 
 | 变量 | 说明 |
 |---|---|
-| `PORT` | 端口，默认 8790 |
-| `HOST` | 监听地址，默认 0.0.0.0 |
+| `PORT` / `HOST` | 默认 8790 / 0.0.0.0 |
 | `DB_PATH` | SQLite 文件，默认 `./data/booking.db` |
-| `APP_VERSION` | 版本号，用于 `/api/health`，compose 里传镜像 tag |
-| `TRUST_PROXY` | `1` 时信任 nginx 写入的 `X-Real-IP`（线上开启，用于限速和记录真实 IP） |
-| `BOOKING_RATE_LIMIT` | 预约限速次数，默认 8 次 / 10 分钟 / IP（测试环境可调高） |
-| `NOTIFY_WEBHOOK_URL` / `NOTIFY_WEBHOOK_TOKEN` | 通知网关：新预约 / 确认 / 取消 / 恢复 / 删除时 POST 到 Bluebird 通用来源（Bearer token）。留空则静默跳过通知 |
-| `TLS_CERT` / `TLS_KEY` | 给了就由 Node 直接开 HTTPS（本地调试用；线上 TLS 由 nginx 终结） |
+| `APP_VERSION` | 版本号，用于 `/api/health` |
+| `PUBLIC_BASE_URL` | 邮件和成功页里的站点地址，默认 `https://consult.hancic.site` |
+| `TRUST_PROXY` | `1` 时信任 nginx 的 `X-Real-IP`（线上开启） |
+| `BOOKING_RATE_LIMIT` | 预约限速次数，默认 8 次 / 10 分钟 / IP |
+| `NOTIFY_WEBHOOK_URL` / `NOTIFY_WEBHOOK_TOKEN` | Bluebird 通用来源的 webhook 地址和 token；用于管理员通知和后台配置渠道 |
+| `MAIL_SMTP_HOST` / `MAIL_SMTP_PORT` | SMTP over TLS，当前 `smtp.163.com:465` |
+| `MAIL_SMTP_USER` / `MAIL_SMTP_PASS` | SMTP 登录账号和授权码 |
+| `MAIL_FROM` / `MAIL_FROM_NAME` | 发件地址和发件人显示名 |
+| `TLS_CERT` / `TLS_KEY` | 本地调试 HTTPS（线上 TLS 由 nginx 终结） |
 
 ## 预约流程（5 步）
 
 选时间 → 关于你 → 联系方式 → 想聊的问题 → 核对提交。
-提交后写入 SQLite，状态是「待确认」；时段立刻被占用，取消后释放。
 
-信息收集字段：
+信息收集：
 
-- 称呼：姓名 + 先生 / 女士
-- 身份：公司 / 个人（先选，二选一滑动切换；默认「个人」）；选择公司时必须填规模、行业、角色
+- 身份：公司 / 个人（先选，二选一滑动切换；默认「个人」）；公司需填规模、行业、角色
 - 称呼：姓名 + 先生/女士左右滑动切换（默认「先生」）
 - 公司字段：规模单选；行业、角色均为单选 + 自定义（选「其他（自定义）」后可填写）
-- 所有下拉框（预约页的公司字段、后台的关闭日期 / 提前开放天数 / 开始时间）都用 `ui.js` 的自定义控件，不使用原生 select / date 控件
-- 联系方式：微信、邮箱分开采集，至少填一个（邮箱会校验格式）
-- 最想解决的问题：至少 40 字，前端和服务端都会拦截；提示写清现状、已尝试的方法和期望结果
+- 联系方式：**邮箱必填**（接收预约码、确认/取消邮件），微信选填
+- 最想解决的问题：至少 40 字，前后端都拦截
 - 备注：可选，最多 500 字
-预约页会显示窗口内所有日期：可选日期正常显示，关闭 / 无时段 / 已约满的日期显示为灰色虚线「不可约」。
+
+提交后：生成 8 位预约码，写入 SQLite（状态「待确认」），给访客邮箱发确认邮件（含预约码和
+`/booking/<预约码>` 链接），同时通过 Bluebird 通知管理员。成功页也会显示预约码和预约信息页链接。
+
+## 预约状态循环
+
+```
+pending（待确认）
+  ├─ 确认 → confirmed（已确认）
+  └─ 取消（必填理由）→ cancelled（已取消）
+
+confirmed（已确认）
+  ├─ 完成 → completed（已完成）
+  └─ 取消（必填理由）→ cancelled（已取消）
+
+completed（已完成）
+  └─ 重新打开 → confirmed（已确认）
+
+cancelled（已取消）
+  └─ 恢复 → pending（待确认；清空取消理由，重新做时间冲突校验）
+```
+
+- 取消必须填写理由（管理员和访客侧都必填），理由会显示在访客页、后台和邮件里。
+- 任何要回到「待确认 / 已确认 / 已完成」的变更都会先检测时间冲突（60 分钟区间重叠，
+  不只是相同 slot 字符串）。冲突时返回 409，不会覆盖已有预约。
+- 删除只允许管理员操作；删除后不再显示，只发管理员通知。
 
 ## 管理后台
 
-- **预约**：顶部「近期预约」列出即将到来的预约，点一下直接跳到对应日期；月历上有预约的日子带数字，点某天看当天详情。确认 / 取消 / 恢复 / 删除按钮在卡片顶部，手机上也一眼可见。
-- **可约时间**：每周哪些时段、关闭哪些日期、提前开放多少天；保存后预约页即时生效。
-  开始时间只能选 `:00` / `:30`，每个时段固定 60 分钟。
-- **分享**：显示预约页二维码，可下载 PNG / SVG。
+- **预约**：顶部「近期预约」列出待确认/已确认的预约，点一下直接跳到对应日期；操作按钮在卡片顶部。
+  可确认 / 完成 / 取消（填理由）/ 重新打开 / 恢复 / 删除。
+- **可约时间**：每周时段（开始时间只能 `:00` / `:30`，每个 60 分钟）、关闭日期、
+  提前开放天数（最小 3，最大 90）。保存后预约页即时生效。
+- **通知**：从 Bluebird 读取渠道列表，勾选哪些渠道接收预约变动通知（新预约 / 确认 / 完成 /
+  取消 / 恢复 / 重新打开 / 删除），保存后 Bluebird 来源级渠道立即更新。
+- **二维码**：不再放在后台；已嵌入预约页 hero 区域右下角。
 
-## 改页面内容
+## 邮件
 
-- 身份：`index.html` 里搜「寒蝉」和头像字「蝉」；页面标题也在这里。
-- 面向谁 / 聊什么：`index.html` 里 `.about` 那两段。
-- 默认可约时段（新库生效，之后在后台改）：`db.js` 的 `DEFAULT_SETTINGS`。
-
-## 二维码
-
-`qr.png` / `qr.svg` 指向 <https://consult.hancic.site/>，静态文件随镜像发布，
-管理后台「分享」页可直接下载。域名变了需要重新生成这两个文件（可用 `qrcode` 库，
-内容换成新地址）。
+- 访客预约后立即发邮件；管理员确认、完成、取消、恢复、重新打开时都会再发状态邮件。
+- 邮件包含预约码、预约信息页链接、时间、状态、称呼、公司字段、联系方式、问题、备注、
+  取消理由（若有）。
+- 当前使用 163 邮箱 SMTP 发信（`MAIL_SMTP_*`）；腾讯云 SES 自定义内容权限未开通，
+  新建的预约邮件模板（ID 247593）仍在审核中，审核通过后可以切换到 `noreply@mail.hancic.site`。
+- 邮件发送失败只记日志，不影响预约主流程；未配置 `MAIL_SMTP_*` 时静默跳过。
 
 ## 已知行为
 
-- 时区固定北京时间；同一时段防重复预约靠 SQLite 部分唯一索引。
+- 时区固定北京时间；预约码 8 位大写十六进制，唯一。
+- 老库启动时自动补 `code / title / identity / scale / industry / role / wechat / email / note / cancel_reason`
+  列，并把旧预约补上预约码。
 - 信息收集字段在服务端校验；`server.js` 的 `MIN_PROBLEM_LEN` 控制问题最少字数。
-- 老库启动时自动补 `title / identity / scale / industry / role / wechat / email` 列（旧 `business / position` 列保留兼容展示）。
-- 预约通知：新预约、确认、取消、恢复、删除都会通过 Bluebird 通用来源推送（当前渠道 BarkOnMyIPhone + AIWebChat）。
-- 通知失败只记日志，不影响预约主流程；未配置 `NOTIFY_WEBHOOK_*` 时静默跳过。
-- 限速：预约 8 次 / 10 分钟 / IP（线上按 nginx 传入的 `X-Real-IP` 计）。
+- 通知失败只记日志；未配置 `NOTIFY_WEBHOOK_*` 时静默跳过；渠道配置在后台「通知」页。
+- 限速：预约 8 次 / 10 分钟 / IP；访客取消 20 次 / 10 分钟 / IP。
 - 身份文案：寒蝉 · 10+ 年数据 / 后端 / 架构。
 
 ## 测试
@@ -132,4 +153,4 @@ Node 版本要求 ≥ 22.5（`node:sqlite`）。当前线上镜像是 Node 24。
 node test.mjs
 ```
 
-会起临时服务、临时数据库，跑完公开预约 + 管理接口后自动清理。
+会起临时服务、临时数据库，跑完公开预约、访客页、后台状态机、冲突检测和设置校验后自动清理。

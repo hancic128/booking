@@ -88,6 +88,15 @@
   .hour div{font-size:12.5px;line-height:1.6;color:rgba(245,240,227,.75)}
   .hour b{color:var(--amber);font-weight:600;margin-right:6px}
   .micro{margin:10px 0 0;font-size:12.5px;color:rgba(245,240,227,.55)}
+  .hero-cta-row{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap}
+  .hero-cta-main{flex:1 1 220px;min-width:0}
+  .hero-qr{flex:0 0 auto;background:#fff;border-radius:14px;padding:8px;text-align:center;box-shadow:0 12px 30px rgba(0,0,0,.22)}
+  .hero-qr img{display:block;width:96px;height:96px;border-radius:8px}
+  .hero-qr span{display:block;margin-top:5px;font-size:11px;line-height:1.2;font-weight:600;color:#1b211d}
+  .success-booking{margin:18px 0 0;padding:14px;border:1px solid var(--line);border-radius:14px;background:#fff}
+  .booking-code{font-size:24px;font-weight:700;letter-spacing:.08em;margin:2px 0 8px}
+  .success-link{margin:0;font-size:13.5px}
+  .success-link a{word-break:break-all}
 
   /* ---------- 按钮 ---------- */
   .btn{
@@ -293,8 +302,16 @@
       <div><b>30–60′</b>给建议：方向、优先级、先动手的几件事</div>
     </div>
 
-    <a class="btn btn-amber" href="#wizard">选个时间 →</a>
-    <p class="micro">不用准备材料，带上你卡住的那个问题就行。</p>
+    <div class="hero-cta-row">
+      <div class="hero-cta-main">
+        <a class="btn btn-amber" href="#wizard">选个时间 →</a>
+        <p class="micro">不用准备材料，带上你卡住的那个问题就行。</p>
+      </div>
+      <div class="hero-qr">
+        <img src="/qr.png" alt="预约页二维码" width="96" height="96">
+        <span>扫码打开预约页</span>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -357,13 +374,13 @@
 
       <div class="step" data-step="3">
         <p class="q">怎么联系你</p>
-        <p class="q-hint">微信和邮箱至少填一个，只用来确认时间。</p>
+        <p class="q-hint">邮箱必填，用来接收预约码和确认/取消邮件；微信选填。</p>
         <div class="field">
-          <label for="wechat">微信</label>
+          <label for="wechat">微信（选填）</label>
           <input id="wechat" type="text" placeholder="微信号">
         </div>
         <div class="field">
-          <label for="email">邮箱</label>
+          <label for="email">邮箱（必填）</label>
           <input id="email" type="email" autocomplete="email" placeholder="name@example.com">
         </div>
       </div>
@@ -413,11 +430,16 @@
       <h2 id="successTitle">已提交，等确认</h2>
       <p class="q-hint" id="successHint"></p>
       <p class="summary" id="summary"></p>
+      <div class="success-booking" id="successBooking" hidden>
+        <p class="time-label" style="margin:0">预约码</p>
+        <p class="booking-code" id="successCode"></p>
+        <p class="success-link"><a id="successLink" href="#" target="_blank" rel="noopener">打开预约信息页面</a></p>
+      </div>
       <div class="actions">
         <button type="button" class="btn btn-primary" id="copyBtn">复制预约信息</button>
         <button type="button" class="btn btn-ghost" id="resetBtn">再约一个时间</button>
       </div>
-      <p class="q-hint" style="margin:16px 0 0">时间以我回复确认为准。</p>
+      <p class="q-hint" style="margin:16px 0 0">确认结果会发到你的邮箱；也可以打开预约信息页面查看最新状态。</p>
     </div>
   </section>
 </div>
@@ -698,10 +720,9 @@
       return true;
     }
     if (n === 3) {
-      const wechat = $('wechat').value.trim();
       const email = $('email').value.trim();
-      if (!wechat && !email) return fail('微信和邮箱至少填一个。', 'wechat');
-      if (email && !EMAIL_RE.test(email)) return fail('邮箱格式不对，检查一下。', 'email');
+      if (!email) return fail('请填写邮箱，预约码和确认邮件会发到这里。', 'email');
+      if (!EMAIL_RE.test(email)) return fail('邮箱格式不对，检查一下。', 'email');
       return true;
     }
     if (n === 4) {
@@ -784,7 +805,10 @@
         return;
       }
       if (!res.ok) throw new Error((data && data.error) || ('HTTP ' + res.status));
-      showSuccess(summary);
+      const extra = [];
+      if (data && data.code) extra.push('预约码：' + data.code);
+      if (data && data.url) extra.push('预约信息：' + data.url);
+      showSuccess([summary, ...extra].join('\n'), data);
     } catch (err) {
       btn.disabled = false;
       btn.textContent = '提交预约';
@@ -793,10 +817,20 @@
     }
   }
 
-  function showSuccess(summary) {
+  function showSuccess(summary, info) {
     lastSummary = summary;
     $('summary').textContent = summary;
-    $('successHint').textContent = '已收到，我会在 24 小时内回复确认。';
+    $('successHint').textContent = '已收到，确认结果会发到你的邮箱。';
+    if (info && info.code) {
+      $('successBooking').hidden = false;
+      $('successCode').textContent = info.code;
+      if (info.url) {
+        $('successLink').href = info.url;
+        $('successLink').textContent = info.url;
+      }
+    } else {
+      $('successBooking').hidden = true;
+    }
     $('wizardHead').hidden = true;
     $('wizardForm').hidden = true;
     $('success').hidden = false;

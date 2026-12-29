@@ -1,5 +1,6 @@
 // 数据层：node:sqlite（Node 22.5+ 内置），零外部依赖。
 import { DatabaseSync } from 'node:sqlite';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,6 +33,7 @@ export function openDb(path = process.env.DB_PATH || DEFAULT_PATH) {
     );
     CREATE TABLE IF NOT EXISTS bookings (
       id         TEXT PRIMARY KEY,
+      code       TEXT NOT NULL DEFAULT '',
       name       TEXT NOT NULL,
       title      TEXT NOT NULL DEFAULT '',
       company    TEXT NOT NULL,
@@ -46,6 +48,7 @@ export function openDb(path = process.env.DB_PATH || DEFAULT_PATH) {
       email      TEXT NOT NULL DEFAULT '',
       problem    TEXT NOT NULL,
       note       TEXT NOT NULL DEFAULT '',
+      cancel_reason TEXT NOT NULL DEFAULT '',
       consent    INTEGER NOT NULL DEFAULT 0,
       slot       TEXT NOT NULL,
       slot_end   TEXT NOT NULL,
@@ -72,10 +75,23 @@ export function openDb(path = process.env.DB_PATH || DEFAULT_PATH) {
     ['wechat', "TEXT NOT NULL DEFAULT ''"],
     ['email', "TEXT NOT NULL DEFAULT ''"],
     ['note', "TEXT NOT NULL DEFAULT ''"],
+    ['code', "TEXT NOT NULL DEFAULT ''"],
+    ['cancel_reason', "TEXT NOT NULL DEFAULT ''"],
   ];
   for (const [name, def] of extra) {
     if (!columns.has(name)) db.exec(`ALTER TABLE bookings ADD COLUMN ${name} ${def}`);
   }
+
+  // 老数据补预约码（8 位大写十六进制，随机且唯一；用作访客预约信息页的凭据）。
+  const missingCodes = db.prepare("SELECT id FROM bookings WHERE code = ''").all();
+  for (const row of missingCodes) {
+    let code;
+    do {
+      code = randomBytes(4).toString('hex').toUpperCase();
+    } while (db.prepare('SELECT 1 FROM bookings WHERE code = ?').get(code));
+    db.prepare('UPDATE bookings SET code = ? WHERE id = ?').run(code, row.id);
+  }
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_booking_code ON bookings(code) WHERE code <> ''");
   return db;
 }
 

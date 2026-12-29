@@ -6,6 +6,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, getSettings, saveSettings, nowIso } from './db.js';
+import { sendMail } from './mailer.js';
 
 const PORT = Number(process.env.PORT || 8790);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -20,13 +21,23 @@ const TZ = 'Asia/Shanghai';
 const TIME_RE = /^([01]\d|2[0-3]):(00|30)$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SLOT_RE = /^\d{4}-\d{2}-\d{2} ([01]\d|2[0-3]):[0-5]\d$/;
-const STATUSES = new Set(['pending', 'confirmed', 'cancelled']);
+const STATUSES = new Set(['pending', 'confirmed', 'completed', 'cancelled']);
+const STATUS_TRANSITIONS = {
+  pending: new Set(['confirmed', 'cancelled']),
+  confirmed: new Set(['completed', 'cancelled']),
+  completed: new Set(['confirmed']),
+  cancelled: new Set(['pending']),
+};
+const MIN_DAYS_AHEAD = 3;
+const SLOT_MINUTES = 60;
 const MIN_PROBLEM_LEN = 40;
 const BOOKING_RATE_LIMIT = Number(process.env.BOOKING_RATE_LIMIT || 8);
 const BOOKING_RATE_WINDOW_MS = Number(process.env.BOOKING_RATE_WINDOW_MS || 10 * 60 * 1000);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NOTIFY_WEBHOOK_URL = process.env.NOTIFY_WEBHOOK_URL || '';
 const NOTIFY_WEBHOOK_TOKEN = process.env.NOTIFY_WEBHOOK_TOKEN || '';
+const NOTIFY_CHANNELS_URL = NOTIFY_WEBHOOK_URL ? NOTIFY_WEBHOOK_URL.replace(/\/$/, '') + '/channels' : '';
+const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || 'https://consult.hancic.site').replace(/\/$/, '');
 
 // ---------- 基础工具 ----------
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -70,6 +81,12 @@ function sendAsset(res, name, type, headOnly, cacheControl = 'public, max-age=86
 function badRequest(message) {
   const err = new Error(message);
   err.status = 400;
+  return err;
+}
+
+function httpError(message, status) {
+  const err = new Error(message);
+  err.status = status;
   return err;
 }
 
@@ -151,20 +168,29 @@ function normalizeSettings(input) {
   let daysAhead = 30;
   if (input.daysAhead !== undefined && input.daysAhead !== null) {
     daysAhead = Number(input.daysAhead);
-    if (!Number.isInteger(daysAhead) || daysAhead < 1 || daysAhead > 90) {
-      throw badRequest('提前开放天数需在 1–90 之间');
+    if (!Number.isInteger(daysAhead) || daysAhead < MIN_DAYS_AHEAD || daysAhead > 90) {
+      throw badRequest(`提前开放天数需在 ${MIN_DAYS_AHEAD}–90 之间`);
     }
   }
   return { weekly, blockedDates, daysAhead };
 }
 
-// ---------- 可约时段 ----------
-function activeTaken() {
-  const rows = db.prepare("SELECT slot FROM bookings WHERE status <> 'cancelled'").all();
-  return new Set(rows.map((r) => r.slot));
+// ---------- 可约时段（按 60 分钟区间检测重叠，而不是只比 slot 字符串） ----------
+function activeBookingRows() {
+  return db.prepare("SELECT id, slot FROM bookings WHERE status <> 'cancelled'").all();
 }
 
-function computeAllDays(settings, taken) {
+function slotStartMinutes(slot) {
+  const [y, m, d] = slot.slice(0, 10).split('-').map(Number);
+  const [hh, mm] = slot.slice(11, 16).split(':').map(Number);
+  return Math.floor(Date.UTC(y, m - 1, d) / 60000) + hh * 60 + mm;
+}
+
+function hasSlotOverlap(startMinutes, active, excludeId) {
+  return active.some((b) => b.id !== excludeId && Math.abs(slotStartMinutes(b.slot) - startMinutes) < SLOT_MINUTES);
+}
+
+function computeAllDays(settings, active = []) {
   const blocked = new Set(settings.blockedDates || []);
   const base = beijingDateBase();
   const out = [];
@@ -186,7 +212,7 @@ function computeAllDays(settings, taken) {
       status = 'unavailable';
       reason = '当天无时段';
     } else {
-      times = configured.filter((t) => !taken.has(date + ' ' + t));
+      times = configured.filter((t) => !hasSlotOverlap(slotStartMinutes(date + ' ' + t), active));
       if (!times.length) {
         status = 'full';
         reason = '已约满';
@@ -197,8 +223,8 @@ function computeAllDays(settings, taken) {
   return out;
 }
 
-function computeDays(settings, taken) {
-  return computeAllDays(settings, taken)
+function computeDays(settings, active = []) {
+  return computeAllDays(settings, active)
     .filter((d) => d.status === 'available')
     .map(({ date, weekday, times }) => ({ date, weekday, times }));
 }
@@ -234,10 +260,10 @@ function normalizeBooking(body) {
     industry = '';
     role = '';
   }
-  if (!wechat && !email) throw badRequest('微信和邮箱至少填一个');
+  if (!email) throw badRequest('请填写邮箱');
   if (wechat.length > 120) throw badRequest('微信号不能超过 120 字');
   if (email.length > 120) throw badRequest('邮箱不能超过 120 字');
-  if (email && !EMAIL_RE.test(email)) throw badRequest('邮箱格式不对');
+  if (!EMAIL_RE.test(email)) throw badRequest('邮箱格式不对');
   if (!problem) throw badRequest('请填写最想解决的问题');
   if (problem.length < MIN_PROBLEM_LEN) {
     throw badRequest(`问题描述不够具体，请至少写 ${MIN_PROBLEM_LEN} 字，说明现状、已尝试的方法和期望结果`);
@@ -262,6 +288,28 @@ function bookingPayload(row) {
   return { ...row, consent: !!row.consent };
 }
 
+function bookingPublicPayload(row) {
+  return {
+    code: row.code,
+    slot: row.slot,
+    slot_end: row.slot_end,
+    status: row.status,
+    cancel_reason: row.cancel_reason || '',
+    name: row.name,
+    title: row.title,
+    identity: row.identity,
+    scale: row.scale,
+    industry: row.industry,
+    role: row.role,
+    wechat: row.wechat,
+    email: row.email,
+    problem: row.problem,
+    note: row.note,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
 // ---------- 通知（Bluebird webhook → Bark / 飞书等） ----------
 async function notifyWebhook(title, body, event) {
   if (!NOTIFY_WEBHOOK_URL || !NOTIFY_WEBHOOK_TOKEN) return;
@@ -281,11 +329,34 @@ async function notifyWebhook(title, body, event) {
   }
 }
 
+function statusLabel(status) {
+  return status === 'pending' ? '待确认'
+    : status === 'confirmed' ? '已确认'
+      : status === 'completed' ? '已完成'
+        : status === 'cancelled' ? '已取消' : status;
+}
+
+function allowedTransition(from, to) {
+  if (from === to) return true;
+  return !!(STATUS_TRANSITIONS[from] && STATUS_TRANSITIONS[from].has(to));
+}
+
+function transitionAction(from, to) {
+  if (from === to) return null;
+  if (to === 'confirmed') return from === 'completed' ? 'reopened' : 'confirmed';
+  if (to === 'cancelled') return 'cancelled';
+  if (to === 'completed') return 'completed';
+  if (to === 'pending') return 'restored';
+  return 'updated';
+}
+
 function bookingNotifyText(row) {
   const fullName = (row.name || '') + (row.title || '');
   const identity = row.identity === 'company' ? '公司' : row.identity === 'individual' ? '个人' : (row.company || '');
   const lines = [
+    '预约码：' + (row.code || ''),
     '时间：' + row.slot + '–' + (row.slot_end || '') + '（北京时间）',
+    '状态：' + statusLabel(row.status),
     '称呼：' + fullName + (identity ? ' · ' + identity : ''),
   ];
   if (row.scale) lines.push('规模：' + row.scale);
@@ -295,6 +366,7 @@ function bookingNotifyText(row) {
   if (row.email) lines.push('邮箱：' + row.email);
   if (row.problem) lines.push('问题：' + row.problem);
   if (row.note) lines.push('备注：' + row.note);
+  if (row.cancel_reason) lines.push('取消理由：' + row.cancel_reason);
   if (row.consent) lines.push('案例展示：同意（脱敏）');
   lines.push('管理后台：https://consult.hancic.site/admin');
   return lines.join('\n');
@@ -304,13 +376,165 @@ function notifyBooking(action, row) {
   const labels = {
     created: '新预约',
     confirmed: '预约已确认',
+    completed: '预约已完成',
     cancelled: '预约已取消',
     restored: '预约已恢复为待确认',
+    reopened: '预约已重新确认',
     deleted: '预约已删除',
   };
   const fullName = (row.name || '') + (row.title || '');
   const title = (labels[action] || '预约变动') + ' · ' + row.slot + ' · ' + fullName;
   void notifyWebhook(title, bookingNotifyText(row), 'booking.' + action);
+}
+
+// ---------- 访客邮件 ----------
+function escapeHtml(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function bookingPublicUrl(row) {
+  return PUBLIC_BASE_URL + '/booking/' + row.code;
+}
+
+function bookingEmailContent(row, action) {
+  const fullName = (row.name || '') + (row.title || '');
+  const identity = row.identity === 'company' ? '公司' : '个人';
+  const link = bookingPublicUrl(row);
+  const titles = {
+    created: '预约已提交',
+    confirmed: '预约已确认',
+    completed: '预约已完成',
+    cancelled: '预约已取消',
+    restored: '预约已恢复为待确认',
+    reopened: '预约已重新确认',
+  };
+  const subject = (titles[action] || '预约状态更新') + ' · ' + row.slot + ' · ' + fullName;
+  const lines = [
+    '预约码：' + row.code,
+    '预约时间：' + row.slot + '–' + (row.slot_end || '') + '（北京时间）',
+    '当前状态：' + statusLabel(row.status),
+    '预约信息页面：' + link,
+    '',
+    '称呼：' + fullName,
+    '身份：' + identity,
+  ];
+  if (identity === '公司') {
+    if (row.scale) lines.push('规模：' + row.scale);
+    if (row.industry) lines.push('行业：' + row.industry);
+    if (row.role) lines.push('角色：' + row.role);
+  }
+  if (row.wechat) lines.push('微信：' + row.wechat);
+  if (row.email) lines.push('邮箱：' + row.email);
+  if (row.problem) lines.push('想解决的问题：' + row.problem);
+  if (row.note) lines.push('备注：' + row.note);
+  if (row.cancel_reason) lines.push('取消理由：' + row.cancel_reason);
+  lines.push('');
+  lines.push('可以打开预约信息页面查看最新状态；如需取消，请在页面里填写理由。');
+  lines.push('本邮件由系统自动发送，无需回复。');
+  const text = lines.join('\n');
+
+  const detailRows = [];
+  const add = (label, value) => {
+    if (value) detailRows.push('<tr><th style="text-align:left;color:#74796f;font-weight:500;padding:4px 12px 4px 0;white-space:nowrap;vertical-align:top;">' + escapeHtml(label) + '</th><td style="padding:4px 0;color:#1b211d;white-space:pre-wrap;word-break:break-word;">' + escapeHtml(value) + '</td></tr>');
+  };
+  add('称呼', fullName);
+  add('身份', identity);
+  if (identity === '公司') {
+    add('规模', row.scale);
+    add('行业', row.industry);
+    add('角色', row.role);
+  }
+  add('微信', row.wechat);
+  add('邮箱', row.email);
+  add('问题', row.problem);
+  add('备注', row.note);
+  add('取消理由', row.cancel_reason);
+  const statusColor = row.status === 'confirmed' ? '#155645' : row.status === 'cancelled' ? '#b42318' : row.status === 'completed' ? '#0b7285' : '#8a5b14';
+  const html = '<div style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,\'Helvetica Neue\',Arial,sans-serif;font-size:15px;line-height:1.7;color:#1b211d;">'
+    + '<h2 style="font-size:20px;margin:0 0 6px;">' + escapeHtml(titles[action] || '预约状态更新') + '</h2>'
+    + '<p style="margin:0 0 16px;color:#74796f;">预约码 <b style="color:#1b211d;">' + escapeHtml(row.code) + '</b> · 状态 <b style="color:' + statusColor + ';">' + escapeHtml(statusLabel(row.status)) + '</b></p>'
+    + '<p style="margin:0 0 4px;"><b>预约时间：</b>' + escapeHtml(row.slot) + '–' + escapeHtml(row.slot_end || '') + '（北京时间）</p>'
+    + '<table style="border-collapse:collapse;margin:16px 0;font-size:14px;">' + detailRows.join('') + '</table>'
+    + '<p style="margin:16px 0;"><a href="' + escapeHtml(link) + '" style="display:inline-block;background:#155645;color:#fff;text-decoration:none;padding:11px 18px;border-radius:999px;font-weight:600;">查看预约信息</a></p>'
+    + '<p style="color:#74796f;font-size:13px;">也可以复制链接到浏览器打开：<br><a href="' + escapeHtml(link) + '" style="color:#155645;word-break:break-all;">' + escapeHtml(link) + '</a></p>'
+    + '<p style="color:#74796f;font-size:13px;">可以打开预约信息页面查看最新状态；如需取消，请在页面里填写理由。此邮件由系统自动发送，无需回复。</p>'
+    + '</div>';
+  return { subject, text, html };
+}
+
+async function sendUserEmail(row, action) {
+  if (!row || !row.email) return;
+  const { subject, text, html } = bookingEmailContent(row, action);
+  try {
+    await sendMail({ to: row.email, subject, text, html });
+  } catch (err) {
+    console.warn('邮件发送失败：' + (err && err.message ? err.message : err));
+  }
+}
+
+// ---------- 状态流转（后台与访客共用） ----------
+function changeBookingStatus(id, status, reason) {
+  const before = db.prepare('SELECT * FROM bookings WHERE id = ?').get(id);
+  if (!before) throw httpError('这条预约不存在', 404);
+  if (!allowedTransition(before.status, status)) {
+    throw httpError('当前状态（' + statusLabel(before.status) + '）不能变更为「' + statusLabel(status) + '」', 409);
+  }
+  let cancelReason = '';
+  if (status === 'cancelled') {
+    cancelReason = typeof reason === 'string' ? reason.trim() : '';
+    if (!cancelReason) throw httpError('取消预约需要填写理由', 400);
+    if (cancelReason.length > 300) throw httpError('取消理由不能超过 300 字', 400);
+  }
+  if (status !== 'cancelled') {
+    const active = activeBookingRows().filter((b) => b.id !== id);
+    if (hasSlotOverlap(slotStartMinutes(before.slot), active)) {
+      throw httpError('这个时段与另一条有效预约冲突，请先处理那一条', 409);
+    }
+  }
+  db.prepare('UPDATE bookings SET status = ?, cancel_reason = ?, updated_at = ? WHERE id = ?')
+    .run(status, cancelReason, nowIso(), id);
+  const after = db.prepare('SELECT * FROM bookings WHERE id = ?').get(id);
+  if (before.status !== status) {
+    const action = transitionAction(before.status, status);
+    notifyBooking(action, after);
+    void sendUserEmail(after, action);
+  }
+  return after;
+}
+
+function newBookingCode() {
+  for (let i = 0; i < 20; i++) {
+    const code = randomBytes(4).toString('hex').toUpperCase();
+    if (!db.prepare('SELECT 1 FROM bookings WHERE code = ?').get(code)) return code;
+  }
+  throw new Error('无法生成预约码');
+}
+
+// ---------- Bluebird 通知渠道配置（用 source token 调 Bluebird） ----------
+async function bluebirdChannelsRequest(method, body) {
+  if (!NOTIFY_CHANNELS_URL || !NOTIFY_WEBHOOK_TOKEN) throw httpError('通知网关未配置', 503);
+  let res;
+  try {
+    res = await fetch(NOTIFY_CHANNELS_URL, {
+      method,
+      headers: {
+        'content-type': 'application/json',
+        'authorization': 'Bearer ' + NOTIFY_WEBHOOK_TOKEN,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch (err) {
+    throw httpError('连接通知网关失败：' + (err && err.message ? err.message : err), 502);
+  }
+  let data = null;
+  try { data = await res.json(); } catch { /* ignore */ }
+  if (!res.ok || !data || !data.ok) {
+    throw httpError((data && data.error) || ('通知网关返回 HTTP ' + res.status), 502);
+  }
+  return data;
 }
 
 // ---------- 路由 ----------
@@ -324,6 +548,8 @@ async function handler(req, res) {
     if (method === 'GET' || method === 'HEAD') {
       if (path === '/' || path === '/index.html') return sendHtml(res, 'index.html', method === 'HEAD');
       if (path === '/admin' || path === '/admin/' || path === '/admin.html') return sendHtml(res, 'admin.html', method === 'HEAD');
+      if (path === '/booking' || path === '/booking/') return sendHtml(res, 'booking.html', method === 'HEAD');
+      if (path.startsWith('/booking/')) return sendHtml(res, 'booking.html', method === 'HEAD');
       if (path === '/ui.js') return sendAsset(res, 'ui.js', 'application/javascript; charset=utf-8', method === 'HEAD', 'no-cache');
       if (path === '/qr.png') return sendAsset(res, 'qr.png', 'image/png', method === 'HEAD');
       if (path === '/qr.svg') return sendAsset(res, 'qr.svg', 'image/svg+xml; charset=utf-8', method === 'HEAD');
@@ -337,7 +563,7 @@ async function handler(req, res) {
     // 可约时段
     if (path === '/api/slots' && method === 'GET') {
       const settings = getSettings(db);
-      const allDays = computeAllDays(settings, activeTaken());
+      const allDays = computeAllDays(settings, activeBookingRows());
       const days = allDays
         .filter((d) => d.status === 'available')
         .map(({ date, weekday, times }) => ({ date, weekday, times }));
@@ -356,7 +582,7 @@ async function handler(req, res) {
       }
       const body = normalizeBooking(await readBody(req));
       const settings = getSettings(db);
-      const days = computeDays(settings, activeTaken());
+      const days = computeDays(settings, activeBookingRows());
       const date = body.slot.slice(0, 10);
       const time = body.slot.slice(11, 16);
       const day = days.find((d) => d.date === date);
@@ -364,16 +590,17 @@ async function handler(req, res) {
         return send(res, 409, { error: '这个时段已经约走或不可用，请换一个时间' });
       }
       const id = randomBytes(8).toString('hex');
+      const code = newBookingCode();
       const now = nowIso();
       const slotEnd = addMinutes(time, 60);
       try {
         db.prepare(
-          `INSERT INTO bookings (id, name, title, company, contact, identity, scale, industry, role, wechat, email, problem, note, consent, slot, slot_end, status, created_at, updated_at, ip)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+          `INSERT INTO bookings (id, code, name, title, company, contact, identity, scale, industry, role, wechat, email, problem, note, cancel_reason, consent, slot, slot_end, status, created_at, updated_at, ip)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
         ).run(
-          id, body.name, body.title, body.company, body.contact, body.identity,
+          id, code, body.name, body.title, body.company, body.contact, body.identity,
           body.scale, body.industry, body.role, body.wechat, body.email,
-          body.problem, body.note, body.consent, body.slot, slotEnd, 'pending', now, now, ip
+          body.problem, body.note, '', body.consent, body.slot, slotEnd, 'pending', now, now, ip
         );
       } catch (err) {
         if (String(err && err.message).includes('UNIQUE')) {
@@ -381,13 +608,43 @@ async function handler(req, res) {
         }
         throw err;
       }
-      notifyBooking('created', {
-        id, name: body.name, title: body.title, company: body.company, identity: body.identity,
+      const createdRow = {
+        id, code, name: body.name, title: body.title, company: body.company, identity: body.identity,
         scale: body.scale, industry: body.industry, role: body.role,
         wechat: body.wechat, email: body.email, problem: body.problem, note: body.note,
-        consent: body.consent, slot: body.slot, slot_end: slotEnd,
+        cancel_reason: '', consent: body.consent, slot: body.slot, slot_end: slotEnd, status: 'pending',
+      };
+      notifyBooking('created', createdRow);
+      void sendUserEmail(createdRow, 'created');
+      return send(res, 201, {
+        ok: true, id, code, slot: body.slot, slotEnd,
+        url: PUBLIC_BASE_URL + '/booking/' + code,
       });
-      return send(res, 201, { ok: true, id, slot: body.slot, slotEnd });
+    }
+
+    // 访客侧预约信息页（预约码即凭据，不暴露内部 id / IP）
+    const publicBooking = path.match(/^\/api\/bookings\/([A-Za-z0-9]{6,16})$/);
+    if (publicBooking && method === 'GET') {
+      const code = publicBooking[1].toUpperCase();
+      const row = db.prepare('SELECT * FROM bookings WHERE code = ?').get(code);
+      if (!row) return send(res, 404, { error: '预约不存在或预约码不对' });
+      return send(res, 200, { booking: bookingPublicPayload(row) });
+    }
+
+    const publicCancel = path.match(/^\/api\/bookings\/([A-Za-z0-9]{6,16})\/cancel$/);
+    if (publicCancel && method === 'POST') {
+      if (rateLimited('cancel:' + ip, 20, 10 * 60 * 1000)) {
+        return send(res, 429, { error: '操作太频繁，请稍后再试' });
+      }
+      const code = publicCancel[1].toUpperCase();
+      const row = db.prepare('SELECT * FROM bookings WHERE code = ?').get(code);
+      if (!row) return send(res, 404, { error: '预约不存在或预约码不对' });
+      if (row.status === 'cancelled') return send(res, 409, { error: '这条预约已经取消' });
+      if (row.status === 'completed') return send(res, 409, { error: '已完成的预约不能取消' });
+      const body = await readBody(req);
+      const reason = typeof body.reason === 'string' ? body.reason : '';
+      const after = changeBookingStatus(row.id, 'cancelled', reason);
+      return send(res, 200, { ok: true, booking: bookingPublicPayload(after) });
     }
 
     // 管理接口：由前置 nginx（Authelia）保护，应用内不再做认证
@@ -403,12 +660,26 @@ async function handler(req, res) {
         return send(res, 200, { settings });
       }
 
+      if (path === '/api/admin/notify-channels' && method === 'GET') {
+        const data = await bluebirdChannelsRequest('GET');
+        return send(res, 200, { channels: data.channels || [], selected: data.selected || [] });
+      }
+
+      if (path === '/api/admin/notify-channels' && method === 'PUT') {
+        const body = await readBody(req);
+        if (!Array.isArray(body.channels) || !body.channels.every((c) => typeof c === 'string')) {
+          throw badRequest('channels 必须是字符串列表');
+        }
+        const data = await bluebirdChannelsRequest('POST', { channels: body.channels });
+        return send(res, 200, { channels: data.channels || [], selected: data.selected || [] });
+      }
+
       if (path === '/api/admin/bookings/upcoming' && method === 'GET') {
         const raw = Number(url.searchParams.get('limit') || 20);
         const limit = Math.min(50, Math.max(1, Number.isFinite(raw) ? Math.floor(raw) : 20));
         const from = beijingToday() + ' 00:00';
         const rows = db.prepare(
-          "SELECT * FROM bookings WHERE slot >= ? AND status <> 'cancelled' ORDER BY slot ASC, created_at ASC LIMIT ?"
+          "SELECT * FROM bookings WHERE slot >= ? AND status IN ('pending', 'confirmed') ORDER BY slot ASC, created_at ASC LIMIT ?"
         ).all(from, limit);
         return send(res, 200, { bookings: rows.map(bookingPayload) });
       }
@@ -422,7 +693,7 @@ async function handler(req, res) {
         const to = next.getUTCFullYear() + '-' + pad2(next.getUTCMonth() + 1) + '-01 00:00';
         const rows = db.prepare('SELECT * FROM bookings WHERE slot >= ? AND slot < ? ORDER BY slot ASC, created_at ASC').all(from, to);
         const bookings = rows.map(bookingPayload);
-        const counts = { pending: 0, confirmed: 0, cancelled: 0 };
+        const counts = { pending: 0, confirmed: 0, completed: 0, cancelled: 0 };
         for (const b of rows) counts[b.status] = (counts[b.status] || 0) + 1;
         return send(res, 200, { month, bookings, counts });
       }
@@ -433,21 +704,7 @@ async function handler(req, res) {
         const body = await readBody(req);
         const status = typeof body.status === 'string' ? body.status : '';
         if (!STATUSES.has(status)) throw badRequest('状态不对');
-        const before = db.prepare('SELECT * FROM bookings WHERE id = ?').get(id);
-        if (!before) return send(res, 404, { error: '这条预约不存在' });
-        try {
-          db.prepare('UPDATE bookings SET status = ?, updated_at = ? WHERE id = ?').run(status, nowIso(), id);
-        } catch (err) {
-          if (String(err && err.message).includes('UNIQUE')) {
-            return send(res, 409, { error: '这个时段已有其他预约，先处理那一条' });
-          }
-          throw err;
-        }
-        const row = db.prepare('SELECT * FROM bookings WHERE id = ?').get(id);
-        if (before.status !== status) {
-          const action = status === 'confirmed' ? 'confirmed' : status === 'cancelled' ? 'cancelled' : 'restored';
-          notifyBooking(action, row);
-        }
+        const row = changeBookingStatus(id, status, body.reason);
         return send(res, 200, { ok: true, booking: bookingPayload(row) });
       }
 

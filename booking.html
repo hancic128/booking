@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0c2f26">
+<meta name="robots" content="noindex, nofollow">
+<title>我的预约 · 数据 × AI 免费咨询</title>
+<style>
+  :root{
+    --bg:#f2eee5;--paper:#fdfbf7;--ink:#1b211d;--muted:#74796f;--line:#e6e0d3;
+    --green:#155645;--green-hover:#0f4537;--green-soft:#e6f0ec;--amber:#e8a13c;
+    --cream:#f5f0e3;--btn-ink:#fffdf6;--err:#b42318;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;line-height:1.65;-webkit-font-smoothing:antialiased}
+  [hidden]{display:none !important}
+  a{color:var(--green)}
+  .topbar{background:var(--green);color:var(--btn-ink)}
+  .topbar-inner{max-width:720px;margin:0 auto;padding:13px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .brand{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
+  .brand-dot{width:8px;height:8px;border-radius:50%;background:var(--amber)}
+  .topbar a{color:var(--cream);text-decoration:none;font-size:12.5px;opacity:.85}
+  .main{max-width:720px;margin:0 auto;padding:18px 14px 48px}
+  .card{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:0 18px 40px -34px rgba(9,32,25,.45);margin-bottom:14px}
+  h1{font-size:22px;margin:0 0 4px;letter-spacing:-.01em}
+  .hint{font-size:13px;color:var(--muted);margin:0 0 14px}
+  .pill{display:inline-flex;align-items:center;border-radius:99px;padding:4px 11px;font-size:12px;font-weight:700;white-space:nowrap}
+  .pill.pending{background:#fdf0dc;color:#8a5b14}
+  .pill.confirmed{background:var(--green-soft);color:var(--green)}
+  .pill.completed{background:#e8f3f7;color:#0b7285}
+  .pill.cancelled{background:#eeece7;color:var(--muted)}
+  .code{font-size:24px;font-weight:700;letter-spacing:.08em;margin:6px 0 0}
+  .code-label{font-size:12px;color:var(--muted);margin:14px 0 0}
+  .info{display:grid;gap:8px;margin:18px 0 0}
+  .info-row{display:grid;grid-template-columns:72px 1fr;gap:10px;align-items:start}
+  .info-row dt{font-size:13px;color:var(--muted);margin:0;padding-top:1px}
+  .info-row dd{margin:0;font-size:14.5px;word-break:break-word;white-space:pre-wrap}
+  .problem{padding:10px 12px;border-radius:12px;background:#f6f3ec;font-size:14px;white-space:pre-wrap;word-break:break-word}
+  .reason{padding:10px 12px;border-radius:12px;background:#f4e8e6;color:#7a251d;font-size:14px;white-space:pre-wrap;word-break:break-word}
+  .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:11px 18px;border-radius:999px;border:1px solid transparent;font:inherit;font-size:14px;font-weight:600;line-height:1.2;cursor:pointer;text-decoration:none}
+  .btn-primary{background:var(--green);color:var(--btn-ink);border-color:var(--green)}
+  .btn-primary:hover{background:var(--green-hover)}
+  .btn-ghost{background:#fff;color:var(--ink);border-color:var(--line)}
+  .btn-ghost:hover{border-color:var(--green)}
+  .btn-danger{background:transparent;color:var(--err);border-color:#f0c9c4}
+  .btn:disabled{opacity:.6;cursor:default}
+  textarea{width:100%;font:inherit;font-size:15px;padding:12px 13px;border-radius:12px;background:#fff;border:1px solid var(--line);color:var(--ink);min-height:96px;resize:vertical}
+  textarea:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px rgba(21,86,69,.14)}
+  .cancel-box{margin-top:16px;padding:14px;border:1px solid var(--line);border-radius:14px;background:#fff}
+  .cancel-box h2{font-size:15px;margin:0 0 8px}
+  .form-error{color:var(--err);font-size:13px;min-height:1.2em;margin:8px 0 0}
+  .loading{color:var(--muted);font-size:14px;padding:20px 0}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <span class="brand"><span class="brand-dot"></span>寒蝉 · 数据 × AI 免费咨询</span>
+    <a href="/">回到预约页</a>
+  </div>
+</header>
+<main class="main">
+  <div id="loading" class="card"><p class="loading">加载预约信息…</p></div>
+  <div id="errorView" class="card" hidden>
+    <h1>找不到预约</h1>
+    <p class="hint" id="errorText"></p>
+    <a class="btn btn-primary" href="/">去预约</a>
+  </div>
+  <div id="bookingView" hidden>
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+        <h1>预约信息</h1>
+        <span id="statusPill" class="pill"></span>
+      </div>
+      <p class="code-label">预约码</p>
+      <p class="code" id="code"></p>
+      <p class="hint" id="statusHint" style="margin-top:10px"></p>
+      <dl class="info" id="info"></dl>
+      <div class="actions">
+        <button type="button" class="btn btn-ghost" id="refreshBtn">刷新状态</button>
+        <button type="button" class="btn btn-danger" id="cancelBtn" hidden>取消预约</button>
+      </div>
+      <div class="cancel-box" id="cancelBox" hidden>
+        <h2>取消这个预约</h2>
+        <p class="hint" style="margin:0 0 8px">请填写取消理由（必填，最多 300 字）。</p>
+        <textarea id="cancelReason" maxlength="300" placeholder="比如：临时有急事 / 时间需要调整 / 已经不需要这次咨询"></textarea>
+        <p class="form-error" id="cancelError"></p>
+        <div class="actions" style="margin-top:10px">
+          <button type="button" class="btn btn-primary" id="cancelSubmit">确认取消</button>
+          <button type="button" class="btn btn-ghost" id="cancelBack">先不取消</button>
+        </div>
+      </div>
+      <p class="hint" style="margin:18px 0 0">状态变化会显示在这里；确认和取消也会发邮件通知。</p>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const STATUS_TEXT = { pending: '待确认', confirmed: '已确认', completed: '已完成', cancelled: '已取消' };
+  const code = decodeURIComponent(location.pathname.split('/').filter(Boolean).pop() || '').toUpperCase();
+  let booking = null;
+
+  function fmtTime(iso) {
+    if (!iso) return '';
+    try {
+      const d = new Date(iso);
+      return new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
+    } catch (e) { return iso; }
+  }
+
+  function row(label, value) {
+    if (!value) return null;
+    const wrap = document.createElement('div');
+    wrap.className = 'info-row';
+    const dt = document.createElement('dt');
+    dt.textContent = label;
+    const dd = document.createElement('dd');
+    dd.textContent = value;
+    wrap.append(dt, dd);
+    return wrap;
+  }
+
+  function render() {
+    if (!booking) return;
+    $('statusPill').className = 'pill ' + booking.status;
+    $('statusPill').textContent = STATUS_TEXT[booking.status] || booking.status;
+    $('code').textContent = booking.code;
+    const hints = {
+      pending: '预约已提交，等待确认。确认后会再发邮件通知你。',
+      confirmed: '预约已确认，按时见。',
+      completed: '这次预约已完成。',
+      cancelled: '这次预约已取消。',
+    };
+    $('statusHint').textContent = hints[booking.status] || '';
+    const info = $('info');
+    info.innerHTML = '';
+    const add = (label, value) => { const el = row(label, value); if (el) info.appendChild(el); };
+    add('时间', booking.slot + '–' + (booking.slot_end || '') + '（北京时间）');
+    add('称呼', (booking.name || '') + (booking.title || ''));
+    add('身份', booking.identity === 'company' ? '公司' : '个人');
+    if (booking.identity === 'company') {
+      add('规模', booking.scale);
+      add('行业', booking.industry);
+      add('角色', booking.role);
+    }
+    add('微信', booking.wechat);
+    add('邮箱', booking.email);
+    if (booking.problem) {
+      const wrap = document.createElement('div');
+      wrap.className = 'info-row';
+      const dt = document.createElement('dt'); dt.textContent = '问题';
+      const dd = document.createElement('dd'); const p = document.createElement('div'); p.className = 'problem'; p.textContent = booking.problem;
+      dd.appendChild(p); wrap.append(dt, dd); info.appendChild(wrap);
+    }
+    if (booking.note) {
+      const wrap = document.createElement('div');
+      wrap.className = 'info-row';
+      const dt = document.createElement('dt'); dt.textContent = '备注';
+      const dd = document.createElement('dd'); const p = document.createElement('div'); p.className = 'problem'; p.textContent = booking.note;
+      dd.appendChild(p); wrap.append(dt, dd); info.appendChild(wrap);
+    }
+    if (booking.cancel_reason) {
+      const wrap = document.createElement('div');
+      wrap.className = 'info-row';
+      const dt = document.createElement('dt'); dt.textContent = '取消理由';
+      const dd = document.createElement('dd'); const p = document.createElement('div'); p.className = 'reason'; p.textContent = booking.cancel_reason;
+      dd.appendChild(p); wrap.append(dt, dd); info.appendChild(wrap);
+    }
+    $('cancelBtn').hidden = !(booking.status === 'pending' || booking.status === 'confirmed');
+    if (!(booking.status === 'pending' || booking.status === 'confirmed')) {
+      $('cancelBox').hidden = true;
+    }
+  }
+
+  async function load() {
+    $('loading').hidden = false;
+    $('errorView').hidden = true;
+    $('bookingView').hidden = true;
+    try {
+      const res = await fetch('/api/bookings/' + encodeURIComponent(code), { cache: 'no-store' });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error((data && data.error) || '预约不存在或预约码不对');
+      booking = data.booking;
+      $('loading').hidden = true;
+      $('bookingView').hidden = false;
+      render();
+    } catch (e) {
+      $('loading').hidden = true;
+      $('errorView').hidden = false;
+      $('errorText').textContent = (e && e.message) || '请稍后重试';
+    }
+  }
+
+  $('refreshBtn').addEventListener('click', load);
+  $('cancelBtn').addEventListener('click', () => {
+    $('cancelBox').hidden = false;
+    $('cancelError').textContent = '';
+    $('cancelReason').focus();
+  });
+  $('cancelBack').addEventListener('click', () => {
+    $('cancelBox').hidden = true;
+    $('cancelReason').value = '';
+    $('cancelError').textContent = '';
+  });
+  $('cancelSubmit').addEventListener('click', async () => {
+    const reason = $('cancelReason').value.trim();
+    if (!reason) { $('cancelError').textContent = '请填写取消理由。'; return; }
+    const btn = $('cancelSubmit');
+    btn.disabled = true;
+    btn.textContent = '提交中…';
+    try {
+      const res = await fetch('/api/bookings/' + encodeURIComponent(code) + '/cancel', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ reason }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error((data && data.error) || '取消失败，请稍后重试');
+      booking = data.booking;
+      $('cancelBox').hidden = true;
+      render();
+    } catch (e) {
+      $('cancelError').textContent = (e && e.message) || '取消失败，请稍后重试';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '确认取消';
+    }
+  });
+
+  if (!code) {
+    $('loading').hidden = true;
+    $('errorView').hidden = false;
+    $('errorText').textContent = '预约码缺失。';
+  } else {
+    load();
+  }
+})();
+</script>
+</body>
+</html>

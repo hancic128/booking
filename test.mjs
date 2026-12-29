@@ -37,6 +37,13 @@ async function req(path, opts = {}) {
   return { status: res.status, data, text };
 }
 
+function add30(t) {
+  const [h, m] = t.split(':').map(Number);
+  const total = h * 60 + m + 30;
+  if (total >= 24 * 60) return null;
+  return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
+}
+
 let exitCode = 0;
 try {
   // 等服务起来
@@ -63,13 +70,15 @@ try {
   assert.match(page.text, /规模/);
   assert.match(page.text, /角色/);
   assert.match(page.text, /备注/);
-  assert.match(page.text, /邮箱/);
+  assert.match(page.text, /邮箱（必填）/);
+  assert.match(page.text, /class="hero-qr"/);
   const adminPage = await req('/admin');
   assert.equal(adminPage.status, 200);
   assert.match(adminPage.text, /管理后台|预约管理/);
   assert.doesNotMatch(adminPage.text, /管理密码/);
-  assert.match(adminPage.text, /分享/);
-  assert.match(adminPage.text, /二维码/);
+  assert.match(adminPage.text, /通知/);
+  assert.doesNotMatch(adminPage.text, /分享/);
+  assert.doesNotMatch(adminPage.text, /二维码/);
 
   // 二维码静态资源（公开可扫码跳转）
   const qr = await fetch(base + '/qr.png');
@@ -118,6 +127,8 @@ try {
   assert.equal(r.status, 400);
   r = await req('/api/bookings', { method: 'POST', body: { ...booking, wechat: '', email: '' } });
   assert.equal(r.status, 400);
+  r = await req('/api/bookings', { method: 'POST', body: { ...booking, wechat: 'wx_only', email: '' } });
+  assert.equal(r.status, 400, '邮箱必选');
   r = await req('/api/bookings', { method: 'POST', body: { ...booking, problem: '太短了' } });
   assert.equal(r.status, 400);
   r = await req('/api/bookings', { method: 'POST', body: { ...booking, scale: '', industry: '', role: '' } });
@@ -131,7 +142,36 @@ try {
   r = await req('/api/bookings', { method: 'POST', body: booking });
   assert.equal(r.status, 201, r.text);
   const id1 = r.data.id;
+  const code1 = r.data.code;
   assert.ok(id1);
+  assert.ok(code1, '应返回预约码');
+  assert.equal(r.data.url, 'https://consult.hancic.site/booking/' + code1);
+
+  // 访客侧按预约码读取
+  r = await req('/api/bookings/' + code1);
+  assert.equal(r.status, 200);
+  assert.equal(r.data.booking.code, code1);
+  assert.equal(r.data.booking.status, 'pending');
+  r = await req('/booking/' + code1);
+  assert.equal(r.status, 200);
+  assert.match(r.text, /预约码/);
+
+  // 时间冲突检测：与已约时段重叠的 30 分钟档位也不可约
+  const overlapNext = add30(day.times[0]);
+  if (overlapNext) {
+    const settingsNow = (await req('/api/admin/settings')).data.settings;
+    const weekday = String(day.weekday);
+    const weekly = { ...settingsNow.weekly, [weekday]: [day.times[0], overlapNext].sort() };
+    r = await req('/api/admin/settings', { method: 'PUT', body: { ...settingsNow, weekly } });
+    assert.equal(r.status, 200);
+    r = await req('/api/slots');
+    const conflictDay = r.data.allDays.find((x) => x.date === day.date);
+    assert.ok(conflictDay);
+    assert.equal(conflictDay.status, 'full', '重叠的 30 分钟时段也应不可约');
+    assert.equal(conflictDay.times.length, 0);
+    r = await req('/api/admin/settings', { method: 'PUT', body: settingsNow });
+    assert.equal(r.status, 200);
+  }
 
   // 该时段不再可选
   const slots2 = await req('/api/slots');
@@ -177,9 +217,15 @@ try {
   assert.equal(r.status, 200);
   assert.equal(r.data.booking.status, 'confirmed');
 
-  // 取消 → 时段释放
+  // 取消必须有理由 → 时段释放
   r = await req('/api/admin/bookings/' + id1, { method: 'PATCH', body: { status: 'cancelled' } });
+  assert.equal(r.status, 400);
+  r = await req('/api/admin/bookings/' + id1, { method: 'PATCH', body: { status: 'cancelled', reason: '测试取消' } });
   assert.equal(r.status, 200);
+  r = await req('/api/bookings/' + code1);
+  assert.equal(r.status, 200);
+  assert.equal(r.data.booking.status, 'cancelled');
+  assert.equal(r.data.booking.cancel_reason, '测试取消');
   const slots3 = await req('/api/slots');
   const d2 = slots3.data.days.find((x) => x.date === day.date);
   assert.ok(d2 && d2.times.includes(day.times[0]), '取消后时段应重新可选');
@@ -196,9 +242,9 @@ try {
   r = await req('/api/bookings', { method: 'POST', body: { ...booking, name: '王五', wechat: 'wx789', slot: slot2 } });
   assert.equal(r.status, 201);
   const id2 = r.data.id;
-  r = await req('/api/admin/bookings/' + id1, { method: 'PATCH', body: { status: 'cancelled' } });
+  r = await req('/api/admin/bookings/' + id1, { method: 'PATCH', body: { status: 'cancelled', reason: '再次取消' } });
   assert.equal(r.status, 200);
-  r = await req('/api/bookings', { method: 'POST', body: { ...booking, name: '赵六', wechat: 'wx000', email: '', note: '', identity: 'individual', scale: '', industry: '', role: '' } });
+  r = await req('/api/bookings', { method: 'POST', body: { ...booking, name: '赵六', wechat: '', email: 'zhaoliu@example.com', note: '', identity: 'individual', scale: '', industry: '', role: '' } });
   assert.equal(r.status, 201); // 抢回原时段
   const id3 = r.data.id;
   r = await req('/api/admin/bookings/' + id1, { method: 'PATCH', body: { status: 'pending' } });
@@ -215,6 +261,8 @@ try {
   // 设置校验
   r = await req('/api/admin/settings', { method: 'PUT', body: { ...originalSettings, daysAhead: 999 } });
   assert.equal(r.status, 400);
+  r = await req('/api/admin/settings', { method: 'PUT', body: { ...originalSettings, daysAhead: 2 } });
+  assert.equal(r.status, 400, '提前开放天数最小为 3');
 
   // 开始时间只接受整点 / 半点（:00 / :30）
   r = await req('/api/admin/settings', {
@@ -249,6 +297,28 @@ try {
   // 恢复
   r = await req('/api/admin/settings', { method: 'PUT', body: originalSettings });
   assert.equal(r.status, 200);
+
+  // 状态机：不允许 pending 直接完成；确认 → 完成 → 重新打开
+  r = await req('/api/admin/bookings/' + id1, { method: 'PATCH', body: { status: 'completed' } });
+  assert.equal(r.status, 409);
+  r = await req('/api/admin/bookings/' + id1, { method: 'PATCH', body: { status: 'confirmed' } });
+  assert.equal(r.status, 200);
+  r = await req('/api/admin/bookings/' + id1, { method: 'PATCH', body: { status: 'completed' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.booking.status, 'completed');
+  r = await req('/api/admin/bookings/' + id1, { method: 'PATCH', body: { status: 'confirmed' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.booking.status, 'confirmed');
+
+  // 访客侧取消：必须填理由，理由保存
+  r = await req('/api/bookings/' + code1 + '/cancel', { method: 'POST', body: { reason: '' } });
+  assert.equal(r.status, 400);
+  r = await req('/api/bookings/' + code1 + '/cancel', { method: 'POST', body: { reason: '访客临时有事' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.booking.status, 'cancelled');
+  assert.equal(r.data.booking.cancel_reason, '访客临时有事');
+  r = await req('/api/bookings/' + code1);
+  assert.equal(r.data.booking.status, 'cancelled');
 
   // 删除
   r = await req('/api/admin/bookings/' + id1, { method: 'DELETE' });
