@@ -72,11 +72,14 @@ try {
   assert.match(page.text, /备注/);
   assert.match(page.text, /邮箱（必填）/);
   assert.match(page.text, /class="hero-qr"/);
+  assert.match(page.text, /favicon\.ico/);
   const adminPage = await req('/admin');
   assert.equal(adminPage.status, 200);
   assert.match(adminPage.text, /管理后台|预约管理/);
   assert.doesNotMatch(adminPage.text, /管理密码/);
   assert.match(adminPage.text, /通知/);
+  assert.match(adminPage.text, /notifyWebhookUrl/);
+  assert.match(adminPage.text, /favicon\.ico/);
   assert.doesNotMatch(adminPage.text, /分享/);
   assert.doesNotMatch(adminPage.text, /二维码/);
 
@@ -90,6 +93,12 @@ try {
   const uiJs = await fetch(base + '/ui.js');
   assert.equal(uiJs.status, 200);
   assert.match(uiJs.headers.get('content-type') || '', /javascript/);
+  const favicon = await fetch(base + '/favicon.ico');
+  assert.equal(favicon.status, 200);
+  assert.match(favicon.headers.get('content-type') || '', /icon|image/);
+  const faviconPng = await fetch(base + '/favicon.png');
+  assert.equal(faviconPng.status, 200);
+  assert.match(faviconPng.headers.get('content-type') || '', /image\/png/);
 
   // 可约时段
   const slots = await req('/api/slots');
@@ -263,6 +272,14 @@ try {
   assert.equal(r.status, 400);
   r = await req('/api/admin/settings', { method: 'PUT', body: { ...originalSettings, daysAhead: 2 } });
   assert.equal(r.status, 400, '提前开放天数最小为 3');
+  // 通知 webhook/token 保存后，更新可约时间不应把它清掉
+  r = await req('/api/admin/settings', { method: 'PUT', body: { ...originalSettings, notifyWebhookUrl: 'https://example.com/hook', notifyWebhookToken: 'tok' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.settings.notifyWebhookUrl, 'https://example.com/hook');
+  r = await req('/api/admin/settings', { method: 'PUT', body: { weekly: { '0': [], '1': [], '2': [], '3': [], '4': [], '5': [], '6': [] }, blockedDates: [], daysAhead: 30 } });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.settings.notifyWebhookUrl, 'https://example.com/hook');
+  assert.equal(r.data.settings.notifyWebhookToken, 'tok');
 
   // 开始时间只接受整点 / 半点（:00 / :30）
   r = await req('/api/admin/settings', {

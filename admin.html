@@ -172,16 +172,7 @@
   .chip.add{border-style:dashed;color:var(--muted);font-weight:600;padding:6px 11px}
   .chip:hover{border-color:var(--green)}
   .time-input{width:132px;padding:7px 9px;font-size:13px;border-radius:10px;background:#fff;border:1px solid var(--line);color:var(--ink)}
-  .notify-list{display:flex;flex-direction:column;gap:8px}
-  .notify-item{display:flex;align-items:center;gap:10px;border:1px solid var(--line);background:#fff;border-radius:12px;padding:10px 12px;cursor:pointer}
-  .notify-item input{position:absolute;opacity:0;width:1px;height:1px}
-  .notify-check{flex:0 0 auto;width:18px;height:18px;border:1px solid var(--line);border-radius:5px;background:#fff;position:relative}
-  .notify-item input:checked + .notify-check{background:var(--green);border-color:var(--green)}
-  .notify-item input:checked + .notify-check::after{content:"";position:absolute;left:5px;top:1px;width:5px;height:10px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
-  .notify-item input:focus-visible + .notify-check{outline:2px solid var(--green);outline-offset:2px}
-  .notify-name{font-size:14px;font-weight:600;flex:1;min-width:0;word-break:break-word}
-  .notify-type{font-size:11px;color:var(--muted);white-space:nowrap}
-  .notify-off{opacity:.55}
+  .cfg-field{margin:0 0 14px}
   .modal{position:fixed;inset:0;z-index:60;background:rgba(12,20,16,.45);display:flex;align-items:center;justify-content:center;padding:18px}
   .modal-card{width:100%;max-width:420px;background:var(--paper);border-radius:18px;padding:18px;box-shadow:0 30px 80px rgba(0,0,0,.35)}
   .modal-card h2{margin:0 0 6px;font-size:17px}
@@ -205,6 +196,8 @@
     .wday{flex-basis:52px}
   }
 </style>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/favicon.png" type="image/png">
 </head>
 <body>
 <header class="topbar">
@@ -275,10 +268,17 @@
 
     <div id="tabNotify" hidden>
       <div class="card">
-        <h2>Bluebird 通知渠道</h2>
-        <p class="hint">勾选要接收预约变动通知的 Bluebird 渠道，保存后立即生效。渠道列表来自 Bluebird 通知网关。</p>
-        <div class="notify-list" id="notifyChannels"></div>
-        <button class="btn btn-primary block" id="saveNotifyChannels" type="button">保存通知渠道</button>
+        <h2>Bluebird 通知配置</h2>
+        <p class="hint">预约变动会 POST 到这个 Bluebird 通用来源的 webhook。接收渠道在 Bluebird 面板里配置该来源。</p>
+        <div class="cfg-field">
+          <label for="notifyWebhookUrl">Bluebird Webhook URL</label>
+          <input id="notifyWebhookUrl" type="text" autocomplete="off" placeholder="https://bluebird.hancic.site/hooks/xxxx">
+        </div>
+        <div class="cfg-field">
+          <label for="notifyWebhookToken">Bluebird Token</label>
+          <input id="notifyWebhookToken" type="text" autocomplete="off" placeholder="Bearer token">
+        </div>
+        <button class="btn btn-primary block" id="saveNotifySettings" type="button">保存通知配置</button>
       </div>
     </div>
   </section>
@@ -343,9 +343,6 @@
   let toastTimer = null;
   let daysAheadSelect = null;
   let blockDateSelect = null;
-  let notifyChannelItems = [];
-  let notifySelected = new Set();
-  let notifyLoaded = false;
   let cancelTargetId = null;
   let deleteTargetId = null;
 
@@ -410,6 +407,7 @@
   async function enterApp() {
     settings = (await api('/api/admin/settings')).settings;
     showApp();
+    renderNotifySettings();
     const today = beijingTodayStr();
     month = today.slice(0, 7);
     selectedDate = today;
@@ -905,70 +903,28 @@
     blockDateSelect.setOptions(buildBlockDateOptions(), '');
   }
 
-  // ---------- 通知渠道 ----------
-  async function loadNotifyChannels() {
-    $('notifyChannels').innerHTML = '<p class="hint" style="margin:0">加载中…</p>';
-    const data = await api('/api/admin/notify-channels');
-    notifyChannelItems = data.channels || [];
-    notifySelected = new Set(data.selected || []);
-    notifyLoaded = true;
-    renderNotifyChannels();
+  // ---------- 通知配置 ----------
+  function renderNotifySettings() {
+    $('notifyWebhookUrl').value = settings.notifyWebhookUrl || '';
+    $('notifyWebhookToken').value = settings.notifyWebhookToken || '';
   }
 
-  function renderNotifyChannels() {
-    const wrap = $('notifyChannels');
-    wrap.innerHTML = '';
-    if (!notifyChannelItems.length) {
-      const p = document.createElement('p');
-      p.className = 'hint';
-      p.style.margin = '0';
-      p.textContent = '没有可用的 Bluebird 渠道。';
-      wrap.appendChild(p);
-      return;
-    }
-    for (const ch of notifyChannelItems) {
-      const label = document.createElement('label');
-      label.className = 'notify-item' + (ch.enabled === false ? ' notify-off' : '');
-      const input = document.createElement('input');
-      input.type = 'checkbox';
-      input.value = ch.name;
-      input.checked = notifySelected.has(ch.name);
-      input.addEventListener('change', () => {
-        if (input.checked) notifySelected.add(ch.name);
-        else notifySelected.delete(ch.name);
-      });
-      const check = document.createElement('span');
-      check.className = 'notify-check';
-      const name = document.createElement('span');
-      name.className = 'notify-name';
-      name.textContent = ch.name;
-      const type = document.createElement('span');
-      type.className = 'notify-type';
-      type.textContent = ch.type + (ch.enabled === false ? ' · 已停用' : '');
-      label.append(input, check, name, type);
-      wrap.appendChild(label);
-    }
-  }
-
-  async function saveNotifyChannels() {
-    const btn = $('saveNotifyChannels');
+  async function saveNotifySettings() {
+    settings.notifyWebhookUrl = $('notifyWebhookUrl').value.trim();
+    settings.notifyWebhookToken = $('notifyWebhookToken').value.trim();
+    const btn = $('saveNotifySettings');
     btn.disabled = true;
     btn.textContent = '保存中…';
     try {
-      const data = await api('/api/admin/notify-channels', {
-        method: 'PUT',
-        body: { channels: Array.from(notifySelected) },
-      });
-      notifyChannelItems = data.channels || [];
-      notifySelected = new Set(data.selected || []);
-      notifyLoaded = true;
-      renderNotifyChannels();
-      toast('通知渠道已保存');
+      const res = await api('/api/admin/settings', { method: 'PUT', body: settings });
+      settings = res.settings;
+      renderNotifySettings();
+      toast('通知配置已保存');
     } catch (e) {
       toast(e.message);
     } finally {
       btn.disabled = false;
-      btn.textContent = '保存通知渠道';
+      btn.textContent = '保存通知配置';
     }
   }
 
@@ -980,9 +936,6 @@
       $('tabBookings').hidden = name !== 'bookings';
       $('tabAvailability').hidden = name !== 'availability';
       $('tabNotify').hidden = name !== 'notify';
-      if (name === 'notify' && !notifyLoaded) {
-        loadNotifyChannels().catch((e) => toast(e.message));
-      }
     });
   });
 
@@ -1004,6 +957,7 @@
     try {
       const res = await api('/api/admin/settings', { method: 'PUT', body: settings });
       settings = res.settings;
+      renderNotifySettings();
       renderAvailability();
       toast('已保存');
     } catch (e) {
@@ -1026,7 +980,7 @@
     if (!$('cancelModal').hidden) closeCancelModal();
     if (!$('deleteModal').hidden) closeDeleteModal();
   });
-  $('saveNotifyChannels').addEventListener('click', saveNotifyChannels);
+  $('saveNotifySettings').addEventListener('click', saveNotifySettings);
 
   daysAheadSelect = createCustomSelect({
     id: 'daysAhead', placeholder: '选择天数', ariaLabel: '提前开放天数', options: [],

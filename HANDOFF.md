@@ -17,12 +17,13 @@
   可约时间（`:00/:30`，60 分钟）、关闭日期、提前开放天数（最小 3）、通知渠道配置。
 - 服务端 `server.js` / `db.js`：预约码、状态机、60 分钟区间重叠检测、取消理由、访客查询/取消 API。
 - 邮件：`mailer.js` 优先用腾讯云 SES 模板 247598（`noreply@mail.hancic.site`）发送预约成功/确认/完成/取消/恢复/重新打开邮件，失败回退 163 SMTP；含预约码和访客页链接。
-- 通知：通过 Bluebird 通用来源 `booking` 推送到 BarkOnMyIPhone + AIWebChat；
-  后台「通知」页可勾选 Bluebird 渠道（Bluebird 已加 source token 保护的 `/hooks/<来源>/channels` 接口）。
+- 通知：后台「通知」页配置 Bluebird 通用来源的 webhook URL + token（首次启动用环境变量种子化）；
+  接收渠道在 Bluebird 面板配置该来源（当前 BarkOnMyIPhone + AIWebChat）。
 - 部署：bj 容器 `booking`（`127.0.0.1:8790`，加入 `nginx_default`），数据 `/root/apps/booking/data/`；
   app-deploy 配置 `services/booking/`；发布流程 = 打 `v*` tag。
 - 后台登录：nginx + `oauth2-proxy` + Authelia SSO（`/admin`、`/admin/`、`/admin.html`、`/api/admin/*`）。
 - 二维码：`/qr.png`、`/qr.svg`；已嵌入预约页 hero 右下角，不再放后台。
+- favicon：`/favicon.ico`、`/favicon.png`，三个页面共用。
 - nginx 路由：`hancic-nginx` 模板里的 `consult.hancic.site` server 块。
 - `node test.mjs` 通过（接口）。
 

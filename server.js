@@ -36,8 +36,8 @@ const BOOKING_RATE_WINDOW_MS = Number(process.env.BOOKING_RATE_WINDOW_MS || 10 *
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NOTIFY_WEBHOOK_URL = process.env.NOTIFY_WEBHOOK_URL || '';
 const NOTIFY_WEBHOOK_TOKEN = process.env.NOTIFY_WEBHOOK_TOKEN || '';
-const NOTIFY_CHANNELS_URL = NOTIFY_WEBHOOK_URL ? NOTIFY_WEBHOOK_URL.replace(/\/$/, '') + '/channels' : '';
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || 'https://consult.hancic.site').replace(/\/$/, '');
+seedNotifySettings();
 
 // ---------- 基础工具 ----------
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -150,7 +150,7 @@ function addMinutes(time, minutes) {
 }
 
 // ---------- 设置校验 ----------
-function normalizeSettings(input) {
+function normalizeSettings(input, current = {}) {
   if (!input || typeof input !== 'object') throw badRequest('设置格式不对');
   const w = input.weekly && typeof input.weekly === 'object' ? input.weekly : {};
   const weekly = {};
@@ -172,7 +172,14 @@ function normalizeSettings(input) {
       throw badRequest(`提前开放天数需在 ${MIN_DAYS_AHEAD}–90 之间`);
     }
   }
-  return { weekly, blockedDates, daysAhead };
+  const rawUrl = input.notifyWebhookUrl === undefined ? (current.notifyWebhookUrl || '') : input.notifyWebhookUrl;
+  const rawToken = input.notifyWebhookToken === undefined ? (current.notifyWebhookToken || '') : input.notifyWebhookToken;
+  const notifyWebhookUrl = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  const notifyWebhookToken = typeof rawToken === 'string' ? rawToken.trim() : '';
+  if (notifyWebhookUrl && !/^https?:\/\//.test(notifyWebhookUrl)) throw badRequest('Bluebird webhook 地址需要以 http:// 或 https:// 开头');
+  if (notifyWebhookUrl.length > 500) throw badRequest('Bluebird webhook 地址过长');
+  if (notifyWebhookToken.length > 200) throw badRequest('Bluebird token 过长');
+  return { weekly, blockedDates, daysAhead, notifyWebhookUrl, notifyWebhookToken, notifySeeded: true };
 }
 
 // ---------- 可约时段（按 60 分钟区间检测重叠，而不是只比 slot 字符串） ----------
@@ -311,14 +318,32 @@ function bookingPublicPayload(row) {
 }
 
 // ---------- 通知（Bluebird webhook → Bark / 飞书等） ----------
+function seedNotifySettings() {
+  const settings = getSettings(db);
+  if (settings.notifySeeded) return;
+  if (!settings.notifyWebhookUrl && NOTIFY_WEBHOOK_URL) settings.notifyWebhookUrl = NOTIFY_WEBHOOK_URL;
+  if (!settings.notifyWebhookToken && NOTIFY_WEBHOOK_TOKEN) settings.notifyWebhookToken = NOTIFY_WEBHOOK_TOKEN;
+  settings.notifySeeded = true;
+  saveSettings(db, settings);
+}
+
+function notifyConfig() {
+  const settings = getSettings(db);
+  return {
+    url: (settings.notifyWebhookUrl || '').trim(),
+    token: (settings.notifyWebhookToken || '').trim(),
+  };
+}
+
 async function notifyWebhook(title, body, event) {
-  if (!NOTIFY_WEBHOOK_URL || !NOTIFY_WEBHOOK_TOKEN) return;
+  const { url, token } = notifyConfig();
+  if (!url || !token) return;
   try {
-    const res = await fetch(NOTIFY_WEBHOOK_URL, {
+    const res = await fetch(url, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        'authorization': 'Bearer ' + NOTIFY_WEBHOOK_TOKEN,
+        'authorization': 'Bearer ' + token,
       },
       body: JSON.stringify({ title, body, event }),
       signal: AbortSignal.timeout(5000),
@@ -532,31 +557,6 @@ function newBookingCode() {
   throw new Error('无法生成预约码');
 }
 
-// ---------- Bluebird 通知渠道配置（用 source token 调 Bluebird） ----------
-async function bluebirdChannelsRequest(method, body) {
-  if (!NOTIFY_CHANNELS_URL || !NOTIFY_WEBHOOK_TOKEN) throw httpError('通知网关未配置', 503);
-  let res;
-  try {
-    res = await fetch(NOTIFY_CHANNELS_URL, {
-      method,
-      headers: {
-        'content-type': 'application/json',
-        'authorization': 'Bearer ' + NOTIFY_WEBHOOK_TOKEN,
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(5000),
-    });
-  } catch (err) {
-    throw httpError('连接通知网关失败：' + (err && err.message ? err.message : err), 502);
-  }
-  let data = null;
-  try { data = await res.json(); } catch { /* ignore */ }
-  if (!res.ok || !data || !data.ok) {
-    throw httpError((data && data.error) || ('通知网关返回 HTTP ' + res.status), 502);
-  }
-  return data;
-}
-
 // ---------- 路由 ----------
 async function handler(req, res) {
   try {
@@ -573,7 +573,8 @@ async function handler(req, res) {
       if (path === '/ui.js') return sendAsset(res, 'ui.js', 'application/javascript; charset=utf-8', method === 'HEAD', 'no-cache');
       if (path === '/qr.png') return sendAsset(res, 'qr.png', 'image/png', method === 'HEAD');
       if (path === '/qr.svg') return sendAsset(res, 'qr.svg', 'image/svg+xml; charset=utf-8', method === 'HEAD');
-      if (path === '/favicon.ico') { res.writeHead(204); return res.end(); }
+      if (path === '/favicon.ico') return sendAsset(res, 'favicon.ico', 'image/x-icon', method === 'HEAD');
+      if (path === '/favicon.png') return sendAsset(res, 'favicon.png', 'image/png', method === 'HEAD');
     }
 
     if (path === '/api/health' && method === 'GET') {
@@ -675,24 +676,11 @@ async function handler(req, res) {
 
       if (path === '/api/admin/settings' && method === 'PUT') {
         const body = await readBody(req);
-        const settings = normalizeSettings(body);
+        const settings = normalizeSettings(body, getSettings(db));
         saveSettings(db, settings);
         return send(res, 200, { settings });
       }
 
-      if (path === '/api/admin/notify-channels' && method === 'GET') {
-        const data = await bluebirdChannelsRequest('GET');
-        return send(res, 200, { channels: data.channels || [], selected: data.selected || [] });
-      }
-
-      if (path === '/api/admin/notify-channels' && method === 'PUT') {
-        const body = await readBody(req);
-        if (!Array.isArray(body.channels) || !body.channels.every((c) => typeof c === 'string')) {
-          throw badRequest('channels 必须是字符串列表');
-        }
-        const data = await bluebirdChannelsRequest('POST', { channels: body.channels });
-        return send(res, 200, { channels: data.channels || [], selected: data.selected || [] });
-      }
 
       if (path === '/api/admin/bookings/upcoming' && method === 'GET') {
         const raw = Number(url.searchParams.get('limit') || 20);

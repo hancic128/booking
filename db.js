@@ -20,6 +20,9 @@ export const DEFAULT_SETTINGS = {
   },
   blockedDates: [],
   daysAhead: 30,
+  notifyWebhookUrl: '',
+  notifyWebhookToken: '',
+  notifySeeded: false,
 };
 
 export function openDb(path = process.env.DB_PATH || DEFAULT_PATH) {

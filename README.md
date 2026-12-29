@@ -73,7 +73,7 @@ Node 版本要求 ≥ 22.5（`node:sqlite`）。当前线上镜像是 Node 24。
 | `PUBLIC_BASE_URL` | 邮件和成功页里的站点地址，默认 `https://consult.hancic.site` |
 | `TRUST_PROXY` | `1` 时信任 nginx 的 `X-Real-IP`（线上开启） |
 | `BOOKING_RATE_LIMIT` | 预约限速次数，默认 8 次 / 10 分钟 / IP |
-| `NOTIFY_WEBHOOK_URL` / `NOTIFY_WEBHOOK_TOKEN` | Bluebird 通用来源的 webhook 地址和 token；用于管理员通知和后台配置渠道 |
+| `NOTIFY_WEBHOOK_URL` / `NOTIFY_WEBHOOK_TOKEN` | Bluebird 通用来源的 webhook 地址和 token；首次启动写入后台设置，之后以后台「通知」页为准 |
 | `MAIL_SMTP_HOST` / `MAIL_SMTP_PORT` | SMTP over TLS，当前 `smtp.163.com:465` |
 | `MAIL_SMTP_USER` / `MAIL_SMTP_PASS` | SMTP 登录账号和授权码 |
 | `MAIL_FROM` / `MAIL_FROM_NAME` | SMTP 发件地址和发件人显示名（回退方案） |
@@ -126,8 +126,9 @@ cancelled（已取消）
   可确认 / 完成 / 取消（填理由）/ 重新打开 / 恢复 / 删除。
 - **可约时间**：每周时段（开始时间只能 `:00` / `:30`，每个 60 分钟）、关闭日期、
   提前开放天数（最小 3，最大 90）。保存后预约页即时生效。
-- **通知**：从 Bluebird 读取渠道列表，勾选哪些渠道接收预约变动通知（新预约 / 确认 / 完成 /
-  取消 / 恢复 / 重新打开 / 删除），保存后 Bluebird 来源级渠道立即更新。
+- **通知**：配置 Bluebird 通用来源的 webhook URL 和 token（首次启动用环境变量种子化）；
+  接收渠道在 Bluebird 面板里配置该来源。预约变动（新预约 / 确认 / 完成 / 取消 / 恢复 / 重新打开 / 删除）
+  都会 POST 到该 webhook。
 - **二维码**：不再放在后台；已嵌入预约页 hero 区域右下角。
 
 ## 邮件
@@ -145,7 +146,8 @@ cancelled（已取消）
 - 老库启动时自动补 `code / title / identity / scale / industry / role / wechat / email / note / cancel_reason`
   列，并把旧预约补上预约码。
 - 信息收集字段在服务端校验；`server.js` 的 `MIN_PROBLEM_LEN` 控制问题最少字数。
-- 通知失败只记日志；未配置 `NOTIFY_WEBHOOK_*` 时静默跳过；渠道配置在后台「通知」页。
+- 通知失败只记日志；未配置 webhook/token 时静默跳过；配置在后台「通知」页（DB 里的值优先）。
+- 三个页面都使用同一套 favicon（`/favicon.ico`、`/favicon.png`）。
 - 限速：预约 8 次 / 10 分钟 / IP；访客取消 20 次 / 10 分钟 / IP。
 - 身份文案：寒蝉 · 10+ 年数据 / 后端 / 架构。
 
