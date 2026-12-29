@@ -214,6 +214,7 @@ function normalizeBooking(body) {
   const wechat = str(body.wechat);
   const email = str(body.email);
   const problem = str(body.problem);
+  const note = str(body.note);
   const slot = str(body.slot);
 
   if (!name || name.length > 60) throw badRequest('称呼不能为空，且不超过 60 字');
@@ -240,6 +241,7 @@ function normalizeBooking(body) {
     throw badRequest(`问题描述不够具体，请至少写 ${MIN_PROBLEM_LEN} 字，说明现状、已尝试的方法和期望结果`);
   }
   if (problem.length > 1000) throw badRequest('问题不能超过 1000 字');
+  if (note.length > 500) throw badRequest('备注不能超过 500 字');
   if (!SLOT_RE.test(slot)) throw badRequest('时段格式不对');
 
   // company / contact 保留给旧数据/旧展示兼容；新字段才是结构化的信息来源。
@@ -250,7 +252,7 @@ function normalizeBooking(body) {
   ].filter(Boolean).join('；');
   return {
     name, title, company, contact, identity, scale, industry, role,
-    wechat, email, problem, slot, consent: body.consent ? 1 : 0,
+    wechat, email, problem, note, slot, consent: body.consent ? 1 : 0,
   };
 }
 
@@ -269,6 +271,7 @@ async function handler(req, res) {
     if (method === 'GET' || method === 'HEAD') {
       if (path === '/' || path === '/index.html') return sendHtml(res, 'index.html', method === 'HEAD');
       if (path === '/admin' || path === '/admin/' || path === '/admin.html') return sendHtml(res, 'admin.html', method === 'HEAD');
+      if (path === '/ui.js') return sendAsset(res, 'ui.js', 'application/javascript; charset=utf-8', method === 'HEAD');
       if (path === '/qr.png') return sendAsset(res, 'qr.png', 'image/png', method === 'HEAD');
       if (path === '/qr.svg') return sendAsset(res, 'qr.svg', 'image/svg+xml; charset=utf-8', method === 'HEAD');
       if (path === '/favicon.ico') { res.writeHead(204); return res.end(); }
@@ -311,12 +314,12 @@ async function handler(req, res) {
       const now = nowIso();
       try {
         db.prepare(
-          `INSERT INTO bookings (id, name, title, company, contact, identity, scale, industry, role, wechat, email, problem, consent, slot, slot_end, status, created_at, updated_at, ip)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+          `INSERT INTO bookings (id, name, title, company, contact, identity, scale, industry, role, wechat, email, problem, note, consent, slot, slot_end, status, created_at, updated_at, ip)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
         ).run(
           id, body.name, body.title, body.company, body.contact, body.identity,
           body.scale, body.industry, body.role, body.wechat, body.email,
-          body.problem, body.consent, body.slot, addMinutes(time, 60), 'pending', now, now, ip
+          body.problem, body.note, body.consent, body.slot, addMinutes(time, 60), 'pending', now, now, ip
         );
       } catch (err) {
         if (String(err && err.message).includes('UNIQUE')) {

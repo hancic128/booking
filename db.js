@@ -45,6 +45,7 @@ export function openDb(path = process.env.DB_PATH || DEFAULT_PATH) {
       wechat     TEXT NOT NULL DEFAULT '',
       email      TEXT NOT NULL DEFAULT '',
       problem    TEXT NOT NULL,
+      note       TEXT NOT NULL DEFAULT '',
       consent    INTEGER NOT NULL DEFAULT 0,
       slot       TEXT NOT NULL,
       slot_end   TEXT NOT NULL,
@@ -70,6 +71,7 @@ export function openDb(path = process.env.DB_PATH || DEFAULT_PATH) {
     ['position', "TEXT NOT NULL DEFAULT ''"],
     ['wechat', "TEXT NOT NULL DEFAULT ''"],
     ['email', "TEXT NOT NULL DEFAULT ''"],
+    ['note', "TEXT NOT NULL DEFAULT ''"],
   ];
   for (const [name, def] of extra) {
     if (!columns.has(name)) db.exec(`ALTER TABLE bookings ADD COLUMN ${name} ${def}`);

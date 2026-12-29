@@ -156,14 +156,15 @@
   .field{display:block;margin:0 0 18px}
   .field:last-child{margin-bottom:0}
   .field label,.field-label{display:block;font-size:13.5px;font-weight:600;margin:0 0 7px}
-  input[type="text"],input[type="email"],textarea,select{
+  input[type="text"],input[type="email"],textarea{
     width:100%;font:inherit;font-size:15px;padding:13px 14px;border-radius:12px;
     background:#fff;border:1px solid var(--line);color:var(--ink);
   }
   input[type="text"]::placeholder,input[type="email"]::placeholder,textarea::placeholder{color:#a5a99f}
-  input[type="text"]:focus,input[type="email"]:focus,textarea:focus,select:focus{
+  input[type="text"]:focus,input[type="email"]:focus,textarea:focus{
     outline:none;border-color:var(--green);box-shadow:0 0 0 3px rgba(21,86,69,.14);
   }
+  .note-input{min-height:80px}
   textarea{min-height:110px;resize:vertical}
   .name-row{display:flex;gap:8px;align-items:center}
   .name-row input{flex:1;min-width:0}
@@ -180,6 +181,19 @@
   .switch.switch-wide{display:grid;width:100%;min-width:0}
   .switch.switch-wide span{padding:10px 12px;font-size:14px}
   .custom-input{margin-top:8px}
+  .cselect{position:relative}
+  .cselect-btn{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;font:inherit;font-size:15px;padding:13px 14px;border-radius:12px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;text-align:left}
+  .cselect-btn:hover{border-color:var(--green)}
+  .cselect-btn:disabled{opacity:.6;cursor:default}
+  .cselect-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cselect-label.placeholder{color:#a5a99f}
+  .cselect-arrow{width:8px;height:8px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);transition:transform .2s ease;flex:0 0 auto;margin-top:-3px}
+  .cselect.open .cselect-arrow{transform:rotate(-135deg);margin-top:3px}
+  .cselect-menu{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:30;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 40px -18px rgba(9,32,25,.35);padding:6px;max-height:280px;overflow:auto}
+  .cselect.drop-up .cselect-menu{top:auto;bottom:calc(100% + 6px)}
+  .cselect-option{display:block;width:100%;text-align:left;border:0;background:transparent;padding:10px 12px;border-radius:10px;font:inherit;font-size:14px;color:var(--ink);cursor:pointer}
+  .cselect-option:hover,.cselect-option:focus-visible{background:#f4f0e6;outline:none}
+  .cselect-option.selected{background:var(--green-soft);color:var(--green);font-weight:600}
   .char-count{font-size:12px;color:var(--muted);margin:6px 0 0}
   .char-count.ok{color:var(--green);font-weight:600}
 
@@ -193,7 +207,10 @@
   .review dd{margin:0;font-size:14px;word-break:break-word}
   .edit{border:0;background:none;color:var(--green);font-size:12.5px;cursor:pointer;padding:2px 4px;text-decoration:underline}
   .consent{display:flex;gap:9px;align-items:flex-start;margin:16px 0 0;font-size:13px;color:var(--muted);cursor:pointer}
-  .consent input{margin-top:3px}
+  .consent input{appearance:none;-webkit-appearance:none;flex:0 0 auto;width:18px;height:18px;margin:2px 0 0;border:1px solid var(--line);border-radius:5px;background:#fff;position:relative;cursor:pointer}
+  .consent input:checked{background:var(--green);border-color:var(--green)}
+  .consent input:checked::after{content:"";position:absolute;left:5px;top:1px;width:5px;height:10px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+  .consent input:focus-visible{outline:2px solid var(--green);outline-offset:2px}
 
   .form-error{margin:14px 0 0;color:var(--err);font-size:13.5px;min-height:1em}
   .wizard-nav{display:flex;align-items:center;gap:12px;margin-top:18px;padding-top:18px;border-top:1px solid var(--line)}
@@ -322,46 +339,17 @@
         </div>
         <div id="companyFields" hidden>
           <div class="field">
-            <label for="scale">规模</label>
-            <select id="scale">
-              <option value="">请选择公司规模</option>
-              <option>1–10 人</option>
-              <option>11–50 人</option>
-              <option>51–200 人</option>
-              <option>201–1000 人</option>
-              <option>1000 人以上</option>
-            </select>
+            <div class="field-label">规模</div>
+            <div id="scaleControl"></div>
           </div>
           <div class="field">
-            <label for="industry">行业</label>
-            <select id="industry">
-              <option value="">请选择行业</option>
-              <option>互联网 / 软件</option>
-              <option>电商 / 零售</option>
-              <option>制造 / 供应链</option>
-              <option>金融</option>
-              <option>医疗健康</option>
-              <option>教育</option>
-              <option>通信 / 电信</option>
-              <option>媒体 / 内容</option>
-              <option>企业服务</option>
-              <option value="__custom__">其他（自定义）</option>
-            </select>
+            <div class="field-label">行业</div>
+            <div id="industryControl"></div>
             <input id="industryCustom" class="custom-input" type="text" placeholder="填写行业" hidden>
           </div>
           <div class="field">
-            <label for="role">角色</label>
-            <select id="role">
-              <option value="">请选择角色</option>
-              <option>创始人 / 老板</option>
-              <option>高管 / 合伙人</option>
-              <option>部门负责人</option>
-              <option>产品 / 项目</option>
-              <option>技术 / 研发</option>
-              <option>运营 / 市场</option>
-              <option>数据 / 分析</option>
-              <option value="__custom__">其他（自定义）</option>
-            </select>
+            <div class="field-label">角色</div>
+            <div id="roleControl"></div>
             <input id="roleCustom" class="custom-input" type="text" placeholder="填写角色" hidden>
           </div>
         </div>
@@ -388,6 +376,10 @@
           <textarea id="problem" placeholder="比如：我们做跨境电商，客服每天要处理 300+ 条咨询；试过关键词自动回复但准确率低，想知道用 AI 分类 + 人工复核怎么落地、大概成本多少"></textarea>
           <p class="char-count" id="problemCount">0 / 至少 40 字</p>
         </div>
+        <div class="field">
+          <label for="note">备注（可选）</label>
+          <textarea id="note" class="note-input" maxlength="500" placeholder="有其他想补充的，比如方便联系的时间、背景材料等"></textarea>
+        </div>
       </div>
 
       <div class="step" data-step="5">
@@ -403,6 +395,7 @@
           <div class="row"><dt>微信</dt><dd id="rvWechat"></dd><button type="button" class="edit" data-jump="3">改</button></div>
           <div class="row"><dt>邮箱</dt><dd id="rvEmail"></dd><button type="button" class="edit" data-jump="3">改</button></div>
           <div class="row"><dt>问题</dt><dd id="rvProblem"></dd><button type="button" class="edit" data-jump="4">改</button></div>
+          <div class="row" id="rvNoteRow"><dt>备注</dt><dd id="rvNote"></dd><button type="button" class="edit" data-jump="4">改</button></div>
         </dl>
         <label class="consent"><input type="checkbox" id="consent"> 我同意你把这次咨询的脱敏结论作为案例展示（可选）</label>
       </div>
@@ -433,6 +426,7 @@
   <p>寒蝉 · 数据 × AI 免费咨询</p>
 </footer>
 
+<script src="/ui.js"></script>
 <script>
 (function () {
   'use strict';
@@ -442,6 +436,13 @@
   const TOTAL_STEPS = STEP_TITLES.length;
   const MIN_PROBLEM_LEN = 40;
   const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const SCALE_OPTIONS = ['1–10 人', '11–50 人', '51–200 人', '201–1000 人', '1000 人以上'].map((v) => ({ value: v, label: v }));
+  const INDUSTRY_OPTIONS = ['互联网 / 软件', '电商 / 零售', '制造 / 供应链', '金融', '医疗健康', '教育', '通信 / 电信', '媒体 / 内容', '企业服务']
+    .map((v) => ({ value: v, label: v }))
+    .concat([{ value: '__custom__', label: '其他（自定义）' }]);
+  const ROLE_OPTIONS = ['创始人 / 老板', '高管 / 合伙人', '部门负责人', '产品 / 项目', '技术 / 研发', '运营 / 市场', '数据 / 分析']
+    .map((v) => ({ value: v, label: v }))
+    .concat([{ value: '__custom__', label: '其他（自定义）' }]);
   const pad = (n) => String(n).padStart(2, '0');
   const $ = (id) => document.getElementById(id);
 
@@ -494,6 +495,9 @@
   }
 
   let days = [];
+  let scaleSelect = null;
+  let industrySelect = null;
+  let roleSelect = null;
   let selectedDateStr = null;
   let selectedSlot = null;
   let currentStep = 1;
@@ -657,6 +661,9 @@
     $('rvWechat').textContent = $('wechat').value.trim() || '未填写';
     $('rvEmail').textContent = $('email').value.trim() || '未填写';
     $('rvProblem').textContent = $('problem').value.trim();
+    const note = $('note').value.trim();
+    $('rvNote').textContent = note;
+    $('rvNoteRow').hidden = !note;
   }
 
   function fail(message, focusId) {
@@ -730,6 +737,7 @@
     if (p.wechat) lines.push('微信：' + p.wechat);
     if (p.email) lines.push('邮箱：' + p.email);
     lines.push('想解决的问题：' + p.problem);
+    if (p.note) lines.push('备注：' + p.note);
     if (p.consent) lines.push('案例展示：同意（脱敏后）');
     return lines.join('\n');
   }
@@ -747,6 +755,7 @@
       wechat: $('wechat').value.trim(),
       email: $('email').value.trim(),
       problem: $('problem').value.trim(),
+      note: $('note').value.trim(),
       consent: $('consent').checked,
       slot: selectedSlot.key,
     };
@@ -796,6 +805,9 @@
 
   async function resetBooking() {
     $('wizardForm').reset();
+    if (scaleSelect) scaleSelect.setValue('');
+    if (industrySelect) industrySelect.setValue('');
+    if (roleSelect) roleSelect.setValue('');
     syncIdentity();
     syncCustom('industry', 'industryCustom');
     syncCustom('role', 'roleCustom');
@@ -829,6 +841,19 @@
     ta.remove();
     return ok;
   }
+
+  scaleSelect = createCustomSelect({
+    id: 'scale', placeholder: '请选择公司规模', ariaLabel: '公司规模', options: SCALE_OPTIONS,
+  });
+  industrySelect = createCustomSelect({
+    id: 'industry', placeholder: '请选择行业', ariaLabel: '行业', options: INDUSTRY_OPTIONS,
+  });
+  roleSelect = createCustomSelect({
+    id: 'role', placeholder: '请选择角色', ariaLabel: '角色', options: ROLE_OPTIONS,
+  });
+  $('scaleControl').replaceWith(scaleSelect);
+  $('industryControl').replaceWith(industrySelect);
+  $('roleControl').replaceWith(roleSelect);
 
   // ---------- 事件 ----------
   $('wizardForm').addEventListener('submit', (e) => {

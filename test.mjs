@@ -62,6 +62,7 @@ try {
   assert.match(page.text, /公司 \/ 个人/);
   assert.match(page.text, /规模/);
   assert.match(page.text, /角色/);
+  assert.match(page.text, /备注/);
   assert.match(page.text, /邮箱/);
   const adminPage = await req('/admin');
   assert.equal(adminPage.status, 200);
@@ -77,6 +78,9 @@ try {
   const qrSvg = await fetch(base + '/qr.svg');
   assert.equal(qrSvg.status, 200);
   assert.match(qrSvg.headers.get('content-type') || '', /image\/svg\+xml/);
+  const uiJs = await fetch(base + '/ui.js');
+  assert.equal(uiJs.status, 200);
+  assert.match(uiJs.headers.get('content-type') || '', /javascript/);
 
   // 可约时段
   const slots = await req('/api/slots');
@@ -106,7 +110,7 @@ try {
     name: '张三', title: '先生', identity: 'company',
     scale: '11–50 人', industry: '电商 / 零售', role: '创始人 / 老板',
     wechat: 'wx123', email: 'zhangsan@example.com',
-    problem: longProblem, slot, consent: true,
+    problem: longProblem, note: '希望晚上联系', slot, consent: true,
   };
 
   // 信息收集校验：称谓 / 微信邮箱至少一个 / 问题足够具体 / 公司字段完整 / 邮箱格式
@@ -119,6 +123,8 @@ try {
   r = await req('/api/bookings', { method: 'POST', body: { ...booking, scale: '', industry: '', role: '' } });
   assert.equal(r.status, 400);
   r = await req('/api/bookings', { method: 'POST', body: { ...booking, wechat: '', email: 'not-an-email' } });
+  assert.equal(r.status, 400);
+  r = await req('/api/bookings', { method: 'POST', body: { ...booking, note: 'x'.repeat(501) } });
   assert.equal(r.status, 400);
 
   // 正常预约（公司，微信 + 邮箱都填）
@@ -159,6 +165,7 @@ try {
   assert.equal(r.data.bookings[0].role, '创始人 / 老板');
   assert.equal(r.data.bookings[0].wechat, 'wx123');
   assert.equal(r.data.bookings[0].email, 'zhangsan@example.com');
+  assert.equal(r.data.bookings[0].note, '希望晚上联系');
 
   // 确认
   r = await req('/api/admin/bookings/' + id1, { method: 'PATCH', body: { status: 'confirmed' } });
@@ -183,7 +190,7 @@ try {
   const id2 = r.data.id;
   r = await req('/api/admin/bookings/' + id1, { method: 'PATCH', body: { status: 'cancelled' } });
   assert.equal(r.status, 200);
-  r = await req('/api/bookings', { method: 'POST', body: { ...booking, name: '赵六', wechat: 'wx000', email: '', identity: 'individual', scale: '', industry: '', role: '' } });
+  r = await req('/api/bookings', { method: 'POST', body: { ...booking, name: '赵六', wechat: 'wx000', email: '', note: '', identity: 'individual', scale: '', industry: '', role: '' } });
   assert.equal(r.status, 201); // 抢回原时段
   const id3 = r.data.id;
   r = await req('/api/admin/bookings/' + id1, { method: 'PATCH', body: { status: 'pending' } });

@@ -27,7 +27,7 @@
   }
   [hidden]{display:none !important}
   button{font-family:inherit}
-  button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+  button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--green);outline-offset:2px}
   a{color:var(--green)}
 
   .topbar{background:var(--green);color:var(--btn-ink)}
@@ -47,12 +47,28 @@
   .card h2{font-size:16px;margin:0 0 10px;letter-spacing:-.01em}
   .hint{font-size:12.5px;color:var(--muted);margin:0 0 12px}
 
-  input,select{
+  input{
     width:100%;font:inherit;font-size:15px;padding:11px 12px;border-radius:11px;
     border:1px solid var(--line);background:#fff;color:var(--ink);
   }
-  input:focus,select:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px rgba(21,86,69,.12)}
+  input:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px rgba(21,86,69,.12)}
   label{display:block;font-size:13px;font-weight:600;margin:0 0 6px}
+  .cselect{position:relative}
+  .cselect-btn{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;font:inherit;font-size:15px;padding:11px 12px;border-radius:11px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;text-align:left}
+  .cselect-btn:hover{border-color:var(--green)}
+  .cselect-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cselect-label.placeholder{color:#a5a99f}
+  .cselect-arrow{width:8px;height:8px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);transition:transform .2s ease;flex:0 0 auto;margin-top:-3px}
+  .cselect.open .cselect-arrow{transform:rotate(-135deg);margin-top:3px}
+  .cselect-menu{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:30;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 40px -18px rgba(9,32,25,.35);padding:6px;max-height:280px;overflow:auto}
+  .cselect.drop-up .cselect-menu{top:auto;bottom:calc(100% + 6px)}
+  .cselect-option{display:block;width:100%;text-align:left;border:0;background:transparent;padding:9px 11px;border-radius:9px;font:inherit;font-size:14px;color:var(--ink);cursor:pointer}
+  .cselect-option:hover,.cselect-option:focus-visible{background:#f4f0e6;outline:none}
+  .cselect-option.selected{background:var(--green-soft);color:var(--green);font-weight:600}
+  .cselect-compact{width:170px;flex:0 0 auto}
+  .cselect-compact .cselect-btn{padding:7px 10px;font-size:13px;border-radius:10px}
+  .cselect-compact .cselect-menu{min-width:180px}
+  .row .cselect{flex:1;min-width:150px}
 
   .btn{
     display:inline-flex;align-items:center;justify-content:center;gap:6px;
@@ -218,13 +234,13 @@
         <p class="hint">整天不开放。已有预约不受影响，需要的话手动取消。</p>
         <div class="chips" id="blockedList" style="margin-bottom:10px"></div>
         <div class="row">
-          <input type="date" id="blockDate">
+          <div id="blockDateControl"></div>
           <button class="btn btn-ghost" id="addBlocked" type="button">添加</button>
         </div>
       </div>
       <div class="card">
         <label for="daysAhead">提前开放天数</label>
-        <select id="daysAhead"></select>
+        <div id="daysAheadControl"></div>
         <button class="btn btn-primary block" id="saveSettings" type="button">保存设置</button>
       </div>
     </div>
@@ -246,6 +262,7 @@
 
 <div id="toast" class="toast" hidden></div>
 
+<script src="/ui.js"></script>
 <script>
 (function () {
   'use strict';
@@ -275,6 +292,8 @@
   let selectedDate = '';
   let monthBookings = [];
   let toastTimer = null;
+  let daysAheadSelect = null;
+  let blockDateSelect = null;
 
   // ---------- 工具 ----------
   function beijingTodayStr() {
@@ -504,6 +523,7 @@
     problem.className = 'bk-problem';
     problem.textContent = b.problem;
     card.appendChild(problem);
+    if (b.note) line('备注：' + b.note);
 
     line('提交于 ' + fmtDateTime(b.created_at) + ' · 案例展示：' + (b.consent ? '同意（脱敏）' : '未同意')
       + (b.status === 'confirmed' ? ' · 已确认于 ' + fmtDateTime(b.updated_at) : ''), 'bk-meta');
@@ -598,7 +618,7 @@
       add.className = 'chip add';
       add.textContent = '＋';
       add.setAttribute('aria-label', '给' + WEEKDAYS[d] + '添加时段');
-      add.addEventListener('click', () => startAddTime(chips, add, d));
+      add.addEventListener('click', (e) => { e.stopPropagation(); startAddTime(chips, add, d); });
       chips.appendChild(add);
 
       row.appendChild(chips);
@@ -608,22 +628,6 @@
 
   function startAddTime(chips, addBtn, d) {
     addBtn.hidden = true;
-    const select = document.createElement('select');
-    select.className = 'time-input';
-    select.setAttribute('aria-label', '选择开始时间');
-    const placeholder = document.createElement('option');
-    placeholder.value = '';
-    placeholder.textContent = '选择开始时间';
-    select.appendChild(placeholder);
-    for (const t of START_TIMES) {
-      const opt = document.createElement('option');
-      opt.value = t;
-      opt.textContent = t + '–' + endTime(t);
-      select.appendChild(opt);
-    }
-    chips.appendChild(select);
-    select.focus();
-
     let done = false;
     const finish = (value) => {
       if (done) return;
@@ -636,12 +640,20 @@
       }
       renderWeekly();
     };
-    select.addEventListener('change', () => finish(select.value));
-    select.addEventListener('blur', () => finish(select.value));
-    select.addEventListener('keydown', (e) => { if (e.key === 'Escape') finish(''); });
+    const timeSelect = createCustomSelect({
+      className: 'cselect-compact',
+      placeholder: '选择开始时间',
+      ariaLabel: '选择开始时间',
+      options: START_TIMES.map((t) => ({ value: t, label: t + '–' + endTime(t) })),
+      onChange: (value) => finish(value),
+      onClose: () => { if (!done) finish(''); },
+    });
+    chips.appendChild(timeSelect);
+    timeSelect.open();
   }
 
   function renderBlocked() {
+    refreshBlockDateOptions();
     const wrap = $('blockedList');
     wrap.innerHTML = '';
     if (!settings.blockedDates.length) {
@@ -671,18 +683,33 @@
   }
 
   function renderDaysAhead() {
-    const sel = $('daysAhead');
     const opts = [7, 14, 21, 30, 45, 60];
     if (!opts.includes(Number(settings.daysAhead))) opts.push(Number(settings.daysAhead));
     opts.sort((a, b) => a - b);
-    sel.innerHTML = '';
-    for (const n of opts) {
-      const o = document.createElement('option');
-      o.value = String(n);
-      o.textContent = n + ' 天';
-      sel.appendChild(o);
+    daysAheadSelect.setOptions(
+      opts.map((n) => ({ value: String(n), label: n + ' 天' })),
+      String(settings.daysAhead)
+    );
+  }
+
+  function buildBlockDateOptions() {
+    const base = beijingTodayStr();
+    const [y, m, d] = base.split('-').map(Number);
+    const start = Date.UTC(y, m - 1, d);
+    const blocked = new Set((settings && settings.blockedDates) || []);
+    const opts = [];
+    for (let i = 0; i <= 90; i++) {
+      const dt = new Date(start + i * 86400000);
+      const ds = dt.getUTCFullYear() + '-' + String(dt.getUTCMonth() + 1).padStart(2, '0') + '-' + String(dt.getUTCDate()).padStart(2, '0');
+      if (blocked.has(ds)) continue;
+      opts.push({ value: ds, label: ds + ' ' + WEEKDAYS[dt.getUTCDay()] });
     }
-    sel.value = String(settings.daysAhead);
+    return opts;
+  }
+
+  function refreshBlockDateOptions() {
+    if (!blockDateSelect) return;
+    blockDateSelect.setOptions(buildBlockDateOptions(), '');
   }
 
   // ---------- 事件 ----------
@@ -705,7 +732,7 @@
     if (settings.blockedDates.includes(value)) return toast('这个日期已经关闭了');
     settings.blockedDates.push(value);
     settings.blockedDates.sort();
-    $('blockDate').value = '';
+    if (blockDateSelect) blockDateSelect.setValue('');
     renderBlocked();
   });
 
@@ -721,6 +748,14 @@
     }
   });
 
+  daysAheadSelect = createCustomSelect({
+    id: 'daysAhead', placeholder: '选择天数', ariaLabel: '提前开放天数', options: [],
+  });
+  blockDateSelect = createCustomSelect({
+    id: 'blockDate', placeholder: '选择要关闭的日期', ariaLabel: '关闭日期', options: [],
+  });
+  $('daysAheadControl').replaceWith(daysAheadSelect);
+  $('blockDateControl').replaceWith(blockDateSelect);
   boot();
 })();
 </script>
