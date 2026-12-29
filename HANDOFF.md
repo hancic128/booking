@@ -29,7 +29,7 @@
 ## 下一步（可选）
 
 1. 定期备份 `/root/apps/booking/data/`。
-2. 腾讯云 SES 模板 247593（`hancic-booking-notify`）审核通过后，可把发件人从 163 切到
+2. 腾讯云 SES 模板 247598（`hancic-booking-notify-2`）审核通过后，可把发件人从 163 切到
    `noreply@mail.hancic.site`。
 3. 如需更细的限速 / 管理员操作审计，可在应用内补。
 4. 首页 `home.hancic.site` 如需应用卡片，再在 hancic-nginx 的 `apps.json` / `$health_host` 中加。
