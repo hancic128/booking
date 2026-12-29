@@ -140,6 +140,13 @@
     font-size:13.5px;word-break:break-word;white-space:pre-wrap;
   }
   .bk-meta{margin:2px 0;font-size:12px;color:var(--muted)}
+  .up-list{display:flex;flex-direction:column;gap:8px}
+  .up-item{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;border:1px solid var(--line);background:#fff;border-radius:12px;padding:10px 12px;font:inherit;color:var(--ink);cursor:pointer;text-align:left}
+  .up-item:hover{border-color:var(--green)}
+  .up-main{display:flex;flex-direction:column;gap:2px;min-width:0}
+  .up-time{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:650}
+  .up-name{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .up-arrow{flex:0 0 auto;color:var(--muted);font-size:12px}
   .bk-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
   .mini{
     border:1px solid var(--line);background:#fff;border-radius:9px;
@@ -207,6 +214,10 @@
     </nav>
 
     <div id="tabBookings">
+      <div class="card">
+        <h2>近期预约</h2>
+        <div id="upcomingList"></div>
+      </div>
       <div class="card">
         <div class="cal-head">
           <button class="cal-nav" id="prevMonth" type="button" aria-label="上个月">‹</button>
@@ -291,6 +302,7 @@
   let month = '';
   let selectedDate = '';
   let monthBookings = [];
+  let upcomingBookings = [];
   let toastTimer = null;
   let daysAheadSelect = null;
   let blockDateSelect = null;
@@ -361,6 +373,7 @@
     selectedDate = today;
     renderAvailability();
     await loadMonth();
+    await loadUpcoming();
   }
 
   async function boot() {
@@ -378,6 +391,64 @@
     renderCalendar();
     renderMonthSummary();
     renderDayList();
+  }
+
+  async function loadUpcoming() {
+    const data = await api('/api/admin/bookings/upcoming?limit=20');
+    upcomingBookings = data.bookings || [];
+    renderUpcoming();
+  }
+
+  function statusText(status) {
+    return status === 'pending' ? '待确认' : status === 'confirmed' ? '已确认' : '已取消';
+  }
+
+  function renderUpcoming() {
+    const wrap = $('upcomingList');
+    wrap.innerHTML = '';
+    if (!upcomingBookings.length) {
+      const p = document.createElement('p');
+      p.className = 'hint';
+      p.style.margin = '0';
+      p.textContent = '暂无即将到来的预约。';
+      wrap.appendChild(p);
+      return;
+    }
+    for (const b of upcomingBookings) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'up-item';
+
+      const main = document.createElement('span');
+      main.className = 'up-main';
+      const time = document.createElement('span');
+      time.className = 'up-time';
+      time.textContent = b.slot.slice(0, 10) + ' ' + b.slot.slice(11, 16) + '–' + (b.slot_end || '');
+      const pill = document.createElement('span');
+      pill.className = 'pill ' + b.status;
+      pill.textContent = statusText(b.status);
+      time.appendChild(pill);
+      const name = document.createElement('span');
+      name.className = 'up-name';
+      const fullName = (b.name || '') + (b.title || '');
+      const identity = b.identity === 'company' ? '公司' : b.identity === 'individual' ? '个人' : (b.company || '');
+      name.textContent = fullName + ' · ' + identity + (b.role ? ' · ' + b.role : '');
+      main.append(time, name);
+
+      const arrow = document.createElement('span');
+      arrow.className = 'up-arrow';
+      arrow.textContent = '查看 ›';
+      item.append(main, arrow);
+      item.addEventListener('click', () => gotoDate(b.slot.slice(0, 10)));
+      wrap.appendChild(item);
+    }
+  }
+
+  async function gotoDate(dateStr) {
+    month = dateStr.slice(0, 7);
+    selectedDate = dateStr;
+    await loadMonth();
+    $('dayTitle').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function shiftMonth(delta) {
@@ -497,6 +568,27 @@
     head.appendChild(pill);
     card.appendChild(head);
 
+    const actions = document.createElement('div');
+    actions.className = 'bk-actions';
+    const addBtn = (label, cls, fn) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mini' + (cls ? ' ' + cls : '');
+      btn.textContent = label;
+      btn.addEventListener('click', fn);
+      actions.appendChild(btn);
+    };
+    if (b.status === 'pending') {
+      addBtn('确认', 'ok', () => setStatus(b.id, 'confirmed'));
+      addBtn('取消', '', () => setStatus(b.id, 'cancelled'));
+    } else if (b.status === 'confirmed') {
+      addBtn('取消', '', () => setStatus(b.id, 'cancelled'));
+    } else {
+      addBtn('恢复', 'ok', () => setStatus(b.id, 'pending'));
+    }
+    addBtn('删除', 'danger', () => removeBooking(b.id));
+    card.appendChild(actions);
+
     const line = (text, cls) => {
       const p = document.createElement('p');
       p.className = 'bk-line' + (cls ? ' ' + cls : '');
@@ -528,27 +620,6 @@
     line('提交于 ' + fmtDateTime(b.created_at) + ' · 案例展示：' + (b.consent ? '同意（脱敏）' : '未同意')
       + (b.status === 'confirmed' ? ' · 已确认于 ' + fmtDateTime(b.updated_at) : ''), 'bk-meta');
 
-    const actions = document.createElement('div');
-    actions.className = 'bk-actions';
-    const addBtn = (label, cls, fn) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'mini' + (cls ? ' ' + cls : '');
-      btn.textContent = label;
-      btn.addEventListener('click', fn);
-      actions.appendChild(btn);
-    };
-    if (b.status === 'pending') {
-      addBtn('确认', 'ok', () => setStatus(b.id, 'confirmed'));
-      addBtn('取消', '', () => setStatus(b.id, 'cancelled'));
-    } else if (b.status === 'confirmed') {
-      addBtn('取消', '', () => setStatus(b.id, 'cancelled'));
-    } else {
-      addBtn('恢复', 'ok', () => setStatus(b.id, 'pending'));
-    }
-    addBtn('删除', 'danger', () => removeBooking(b.id));
-    card.appendChild(actions);
-
     return card;
   }
 
@@ -556,7 +627,7 @@
     try {
       await api('/api/admin/bookings/' + encodeURIComponent(id), { method: 'PATCH', body: { status } });
       toast(status === 'confirmed' ? '已确认' : status === 'cancelled' ? '已取消' : '已恢复为待确认');
-      await loadMonth();
+      await Promise.all([loadMonth(), loadUpcoming()]);
     } catch (e) {
       toast(e.message);
     }
@@ -567,7 +638,7 @@
     try {
       await api('/api/admin/bookings/' + encodeURIComponent(id), { method: 'DELETE' });
       toast('已删除');
-      await loadMonth();
+      await Promise.all([loadMonth(), loadUpcoming()]);
     } catch (e) {
       toast(e.message);
     }

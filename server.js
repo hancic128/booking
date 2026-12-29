@@ -343,6 +343,16 @@ async function handler(req, res) {
         return send(res, 200, { settings });
       }
 
+      if (path === '/api/admin/bookings/upcoming' && method === 'GET') {
+        const raw = Number(url.searchParams.get('limit') || 20);
+        const limit = Math.min(50, Math.max(1, Number.isFinite(raw) ? Math.floor(raw) : 20));
+        const from = beijingToday() + ' 00:00';
+        const rows = db.prepare(
+          "SELECT * FROM bookings WHERE slot >= ? AND status <> 'cancelled' ORDER BY slot ASC, created_at ASC LIMIT ?"
+        ).all(from, limit);
+        return send(res, 200, { bookings: rows.map(bookingPayload) });
+      }
+
       if (path === '/api/admin/bookings' && method === 'GET') {
         const month = url.searchParams.get('month') || '';
         if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw badRequest('月份格式不对');

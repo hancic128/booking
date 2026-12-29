@@ -167,6 +167,11 @@ try {
   assert.equal(r.data.bookings[0].email, 'zhangsan@example.com');
   assert.equal(r.data.bookings[0].note, '希望晚上联系');
 
+  // 近期预约列表（无需翻月就能看到即将到来的预约）
+  r = await req('/api/admin/bookings/upcoming');
+  assert.equal(r.status, 200);
+  assert.ok(r.data.bookings.some((b) => b.id === id1), '近期预约应包含刚创建的预约');
+
   // 确认
   r = await req('/api/admin/bookings/' + id1, { method: 'PATCH', body: { status: 'confirmed' } });
   assert.equal(r.status, 200);
@@ -178,6 +183,9 @@ try {
   const slots3 = await req('/api/slots');
   const d2 = slots3.data.days.find((x) => x.date === day.date);
   assert.ok(d2 && d2.times.includes(day.times[0]), '取消后时段应重新可选');
+  r = await req('/api/admin/bookings/upcoming');
+  assert.equal(r.status, 200);
+  assert.ok(!r.data.bookings.some((b) => b.id === id1), '取消的预约不应出现在近期列表');
 
   // 改到另一天，再抢回原时段，再恢复旧预约 → 应 409
   assert.ok(slots.data.days.length > 1, '至少需要两个可约日');
