@@ -61,6 +61,16 @@ try {
   assert.equal(adminPage.status, 200);
   assert.match(adminPage.text, /管理后台|预约管理/);
   assert.doesNotMatch(adminPage.text, /管理密码/);
+  assert.match(adminPage.text, /分享/);
+  assert.match(adminPage.text, /二维码/);
+
+  // 二维码静态资源（公开可扫码跳转）
+  const qr = await fetch(base + '/qr.png');
+  assert.equal(qr.status, 200);
+  assert.match(qr.headers.get('content-type') || '', /image\/png/);
+  const qrSvg = await fetch(base + '/qr.svg');
+  assert.equal(qrSvg.status, 200);
+  assert.match(qrSvg.headers.get('content-type') || '', /image\/svg\+xml/);
 
   // 可约时段
   const slots = await req('/api/slots');
@@ -68,6 +78,15 @@ try {
   assert.ok(slots.data.days.length > 0, '应该至少有一个可约日');
   const day = slots.data.days[0];
   const slot = day.date + ' ' + day.times[0];
+  // allDays 展示完整窗口：可约/不可约都返回，且与 days 的可用集合一致
+  assert.ok(Array.isArray(slots.data.allDays), '应返回 allDays');
+  assert.equal(slots.data.allDays.length, slots.data.daysAhead);
+  assert.ok(slots.data.allDays.every((d) => typeof d.status === 'string'));
+  assert.ok(slots.data.allDays.some((d) => d.status === 'unavailable'), '应包含不可约日期');
+  assert.equal(
+    slots.data.allDays.filter((d) => d.status === 'available').length,
+    slots.data.days.length
+  );
 
   // 缺字段
   let r = await req('/api/bookings', {
@@ -150,18 +169,35 @@ try {
   r = await req('/api/admin/settings', { method: 'PUT', body: { ...originalSettings, daysAhead: 999 } });
   assert.equal(r.status, 400);
 
+  // 开始时间只接受整点 / 半点（:00 / :30）
+  r = await req('/api/admin/settings', {
+    method: 'PUT',
+    body: { ...originalSettings, weekly: { ...originalSettings.weekly, '1': ['20:15', '20:30', '20:00'] } },
+  });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.data.settings.weekly['1'], ['20:00', '20:30']);
+  r = await req('/api/admin/settings', { method: 'PUT', body: originalSettings });
+  assert.equal(r.status, 200);
+
   // 清空每周时段 → 无可约时段
   const emptyWeekly = { '0': [], '1': [], '2': [], '3': [], '4': [], '5': [], '6': [] };
   r = await req('/api/admin/settings', { method: 'PUT', body: { weekly: emptyWeekly, blockedDates: [], daysAhead: 30 } });
   assert.equal(r.status, 200);
   r = await req('/api/slots');
   assert.equal(r.data.days.length, 0);
+  assert.equal(r.data.allDays.length, 30);
+  assert.ok(r.data.allDays.every((d) => d.status === 'unavailable'));
 
-  // 关闭日期
+  // 关闭日期：days 里消失，allDays 里仍显示为不可约
   r = await req('/api/admin/settings', { method: 'PUT', body: { ...originalSettings, blockedDates: [day.date] } });
   assert.equal(r.status, 200);
   r = await req('/api/slots');
-  assert.ok(!r.data.days.some((x) => x.date === day.date), '关闭的日期不应出现');
+  assert.ok(!r.data.days.some((x) => x.date === day.date), '关闭的日期不应出现在可约列表');
+  const blockedDay = r.data.allDays.find((x) => x.date === day.date);
+  assert.ok(blockedDay, '关闭的日期应保留在 allDays 中');
+  assert.equal(blockedDay.status, 'blocked');
+  assert.equal(blockedDay.reason, '已关闭');
+  assert.equal(blockedDay.times.length, 0);
 
   // 恢复
   r = await req('/api/admin/settings', { method: 'PUT', body: originalSettings });

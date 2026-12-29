@@ -9,12 +9,13 @@
 
 - 域名：<https://consult.hancic.site>（bj 入口，DNS 指向 49.232.168.161）
 - 代码：本仓库，Node 零依赖（`node:http` + `node:sqlite`，Node ≥ 22.5），Docker 镜像 `node:24-alpine`。
-- 公开页 `index.html`：5 步向导（选时间 → 关于你 → 联系方式 → 想聊的问题 → 核对提交），移动端优先。
-- 后台 `admin.html`：月历 + 当天详情、确认/取消/恢复/删除；每周可约时段、关闭日期、提前开放天数。
+- 公开页 `index.html`：5 步向导（选时间 → 关于你 → 联系方式 → 想聊的问题 → 核对提交），移动端优先；窗口内不可预约的日期也会显示为灰色「不可约」。
+- 后台 `admin.html`：月历 + 当天详情、确认/取消/恢复/删除；每周可约时段（开始时间 `:00`/`:30`，固定 60 分钟）、关闭日期、提前开放天数；含分享二维码页。
 - 服务端 `server.js` / `db.js`：时段由服务端计算（北京时间），预约写 SQLite，同 slot 用部分唯一索引防重。
 - 部署：bj 容器 `booking`（`127.0.0.1:8790`，加入 `nginx_default`），数据 `/root/apps/booking/data/`；
   app-deploy 配置 `services/booking/`；发布流程 = 打 `v*` tag。
 - 后台登录：nginx + `oauth2-proxy` + Authelia SSO（`/admin`、`/admin/`、`/admin.html`、`/api/admin/*`）。
+- 二维码：`/qr.png`、`/qr.svg`，指向 <https://consult.hancic.site/>；后台「分享」页可下载。
 - nginx 路由：`hancic-nginx` 模板里的 `consult.hancic.site` server 块。
 - `node test.mjs` 通过（接口）。
 

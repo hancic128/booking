@@ -135,6 +135,11 @@
   .date span{font-size:11px;color:var(--muted)}
   .date[aria-pressed="true"]{background:var(--green);border-color:var(--green);color:var(--btn-ink)}
   .date[aria-pressed="true"] small,.date[aria-pressed="true"] span{color:#cfe0d8}
+  .date.is-off{background:#f7f4ed;border:1px dashed #d7d0c1;color:#9a9f96}
+  .date.is-off strong{color:#9a9f96}
+  .date.is-off small,.date.is-off span{color:#a8ac9f}
+  .date.is-off[aria-pressed="true"]{background:#efebe1;border-color:#bfb7a5;color:#7c8177}
+  .date-note{font-style:normal;font-size:10px;line-height:1.2;color:#a17a52;font-weight:600}
   .no-slots{font-size:13.5px;color:var(--muted);margin:12px 0 0}
 
   .time-row{margin-top:22px}
@@ -267,7 +272,7 @@
     <form id="wizardForm" novalidate>
       <div class="step active" data-step="1">
         <p class="q">选个时间</p>
-        <p class="q-hint">每次 60 分钟，按北京时间（UTC+8）。</p>
+        <p class="q-hint">每次 60 分钟，按北京时间（UTC+8）。虚线灰字日期不可预约。</p>
         <div class="dates" id="dates"><p class="time-empty">加载可约时间…</p></div>
         <p class="no-slots" id="noSlots" hidden>近期没有可约时段，过几天再来看看。</p>
         <div class="time-row">
@@ -365,13 +370,22 @@
   function endTime(start) {
     const [h, m] = start.split(':').map(Number);
     const total = h * 60 + m + 60;
-    return pad(Math.floor(total / 60) % 24) + ':' + pad(total % 60);
+    if (total >= 24 * 60) {
+      const t = total - 24 * 60;
+      return '次日' + pad(Math.floor(t / 60)) + ':' + pad(t % 60);
+    }
+    return pad(Math.floor(total / 60)) + ':' + pad(total % 60);
   }
 
   // ---------- 加载可约时段 ----------
   function adaptDay(raw) {
     const [y, m, d] = raw.date.split('-').map(Number);
-    return { dateStr: raw.date, y, m: m - 1, d, dow: raw.weekday, times: raw.times || [] };
+    const times = raw.times || [];
+    return {
+      dateStr: raw.date, y, m: m - 1, d, dow: raw.weekday, times,
+      status: raw.status || (times.length ? 'available' : 'unavailable'),
+      reason: raw.reason || '',
+    };
   }
 
   async function loadSlots() {
@@ -380,7 +394,7 @@
       const res = await fetch('/api/slots', { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
-      days = (data.days || []).map(adaptDay);
+      days = (data.allDays || data.days || []).map(adaptDay);
 
       if (selectedDateStr && !days.some((x) => x.dateStr === selectedDateStr)) {
         selectedDateStr = null;
@@ -413,14 +427,18 @@
   function renderDates() {
     const wrap = $('dates');
     wrap.innerHTML = '';
-    $('noSlots').hidden = days.length > 0;
+    const hasAvailable = days.some((x) => x.status === 'available' && x.times.length > 0);
+    $('noSlots').hidden = hasAvailable;
     for (const day of days) {
+      const available = day.status === 'available' && day.times.length > 0;
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'date';
+      btn.className = 'date' + (available ? '' : ' is-off');
       btn.dataset.date = day.dateStr;
       btn.setAttribute('aria-pressed', selectedDateStr === day.dateStr ? 'true' : 'false');
-      btn.innerHTML = '<small>' + (day.m + 1) + '月</small><strong>' + day.d + '</strong><span>' + WEEKDAYS[day.dow] + '</span>';
+      btn.title = available ? '' : (day.reason || '不可预约');
+      btn.innerHTML = '<small>' + (day.m + 1) + '月</small><strong>' + day.d + '</strong><span>' + WEEKDAYS[day.dow] + '</span>'
+        + (available ? '' : '<em class="date-note">不可约</em>');
       btn.addEventListener('click', () => selectDate(day.dateStr));
       wrap.appendChild(btn);
     }
@@ -459,6 +477,13 @@
     }
     const day = days.find((x) => x.dateStr === selectedDateStr);
     if (!day) return;
+    if (day.status !== 'available' || !day.times.length) {
+      const p = document.createElement('p');
+      p.className = 'time-empty';
+      p.textContent = (day.reason || '这一天不可预约') + '，换一个日期看看。';
+      wrap.appendChild(p);
+      return;
+    }
     for (const t of day.times) {
       const btn = document.createElement('button');
       btn.type = 'button';

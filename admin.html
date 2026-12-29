@@ -145,7 +145,10 @@
   .chip .x{font-size:11px;color:var(--muted)}
   .chip.add{border-style:dashed;color:var(--muted);font-weight:600;padding:6px 11px}
   .chip:hover{border-color:var(--green)}
-  .time-input{width:104px;padding:7px 9px;font-size:13px;border-radius:10px}
+  .time-input{width:132px;padding:7px 9px;font-size:13px;border-radius:10px;background:#fff;border:1px solid var(--line);color:var(--ink)}
+  .qr-wrap{display:flex;justify-content:center;padding:14px;background:#fff;border:1px solid var(--line);border-radius:14px}
+  .qr-wrap img{display:block;width:240px;max-width:100%;height:auto}
+  .share-link{word-break:break-all}
   .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
   .row input{flex:1;min-width:150px}
   .row .btn{flex:0 0 auto}
@@ -184,6 +187,7 @@
     <nav class="tabs" role="tablist">
       <button class="tab active" data-tab="bookings" type="button" role="tab">预约</button>
       <button class="tab" data-tab="availability" type="button" role="tab">可约时间</button>
+      <button class="tab" data-tab="share" type="button" role="tab">分享</button>
     </nav>
 
     <div id="tabBookings">
@@ -206,7 +210,7 @@
     <div id="tabAvailability" hidden>
       <div class="card">
         <h2>每周可约时间</h2>
-        <p class="hint">点「＋」添加一个时段（每次 60 分钟，北京时间）。点已有时间可移除。</p>
+        <p class="hint">点「＋」添加一个时段。开始时间只能选整点或半点（:00 / :30），每个时段 60 分钟，北京时间。点已有时间可移除。</p>
         <div id="weekly"></div>
       </div>
       <div class="card">
@@ -224,6 +228,19 @@
         <button class="btn btn-primary block" id="saveSettings" type="button">保存设置</button>
       </div>
     </div>
+
+    <div id="tabShare" hidden>
+      <div class="card">
+        <h2>预约页二维码</h2>
+        <p class="hint">手机扫码直接打开公开预约页。也可以下载图片后发到小红书或打印。</p>
+        <div class="qr-wrap"><img src="/qr.png" alt="预约页二维码" width="240" height="240"></div>
+        <p class="hint share-link" style="margin:12px 0 0">链接：<a href="https://consult.hancic.site/" target="_blank" rel="noopener">https://consult.hancic.site/</a></p>
+        <div class="row" style="margin-top:12px">
+          <a class="btn btn-ghost" href="/qr.png" download="consult-qr.png">下载 PNG</a>
+          <a class="btn btn-ghost" href="/qr.svg" download="consult-qr.svg">下载 SVG</a>
+        </div>
+      </div>
+    </div>
   </section>
 </main>
 
@@ -236,7 +253,22 @@
   const TZ = 'Asia/Shanghai';
   const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
   const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+  const START_TIMES = Array.from({ length: 48 }, (_, i) => {
+    const h = Math.floor(i / 2);
+    const m = (i % 2) * 30;
+    return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+  });
   const $ = (id) => document.getElementById(id);
+
+  function endTime(start) {
+    const [h, m] = start.split(':').map(Number);
+    const total = h * 60 + m + 60;
+    if (total >= 24 * 60) {
+      const t = total - 24 * 60;
+      return '次日' + String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
+    }
+    return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
+  }
 
   let settings = null;
   let month = '';
@@ -536,7 +568,7 @@
         chip.type = 'button';
         chip.className = 'chip';
         chip.title = '点击移除';
-        chip.textContent = t;
+        chip.textContent = t + '–' + endTime(t);
         const x = document.createElement('span');
         x.className = 'x';
         x.textContent = '×';
@@ -563,19 +595,27 @@
 
   function startAddTime(chips, addBtn, d) {
     addBtn.hidden = true;
-    const input = document.createElement('input');
-    input.type = 'time';
-    input.className = 'time-input';
-    input.setAttribute('aria-label', '选择时间');
-    chips.appendChild(input);
-    input.focus();
-    try { input.showPicker(); } catch (e) { /* 部分浏览器不支持 */ }
+    const select = document.createElement('select');
+    select.className = 'time-input';
+    select.setAttribute('aria-label', '选择开始时间');
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = '选择开始时间';
+    select.appendChild(placeholder);
+    for (const t of START_TIMES) {
+      const opt = document.createElement('option');
+      opt.value = t;
+      opt.textContent = t + '–' + endTime(t);
+      select.appendChild(opt);
+    }
+    chips.appendChild(select);
+    select.focus();
 
     let done = false;
     const finish = (value) => {
       if (done) return;
       done = true;
-      if (value && /^([01]\d|2[0-3]):[0-5]\d$/.test(value)) {
+      if (value && /^([01]\d|2[0-3]):(00|30)$/.test(value)) {
         const times = (settings.weekly[String(d)] || []).slice();
         if (!times.includes(value)) times.push(value);
         times.sort();
@@ -583,9 +623,9 @@
       }
       renderWeekly();
     };
-    input.addEventListener('change', () => finish(input.value));
-    input.addEventListener('blur', () => finish(input.value));
-    input.addEventListener('keydown', (e) => { if (e.key === 'Escape') finish(''); });
+    select.addEventListener('change', () => finish(select.value));
+    select.addEventListener('blur', () => finish(select.value));
+    select.addEventListener('keydown', (e) => { if (e.key === 'Escape') finish(''); });
   }
 
   function renderBlocked() {
@@ -639,6 +679,7 @@
       const name = tab.dataset.tab;
       $('tabBookings').hidden = name !== 'bookings';
       $('tabAvailability').hidden = name !== 'availability';
+      $('tabShare').hidden = name !== 'share';
     });
   });
 

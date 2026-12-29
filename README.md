@@ -12,6 +12,7 @@ booking/
   server.js       HTTP 服务：页面 + API
   db.js           SQLite 表结构与设置读写
   test.mjs        接口端到端测试
+  qr.png / qr.svg 预约页二维码（公开可访问：/qr.png、/qr.svg）
   Dockerfile      运行镜像（node:24-alpine）
   .github/workflows/release.yml  打 tag → 测试 → 推 ghcr → 触发 app-deploy
   data/           运行数据（自动创建，不进 git）
@@ -42,7 +43,7 @@ booking/
 
 | 路径 | 访问控制 |
 |---|---|
-| `/`、`/api/slots`、`/api/bookings`、`/api/health` | 公开，不需要登录 |
+| `/`、`/api/slots`、`/api/bookings`、`/api/health`、`/qr.png`、`/qr.svg` | 公开，不需要登录 |
 | `/admin`、`/admin/`、`/admin.html` | 必须 SSO，未登录跳 `auth.hancic.site` |
 | `/api/admin/*` | 必须 SSO，未登录直接 401 JSON |
 
@@ -80,17 +81,26 @@ Node 版本要求 ≥ 22.5（`node:sqlite`）。当前线上镜像是 Node 24。
 
 选时间 → 关于你 → 联系方式 → 想聊的问题 → 核对提交。
 提交后写入 SQLite，状态是「待确认」；时段立刻被占用，取消后释放。
+预约页会显示窗口内所有日期：可选日期正常显示，关闭 / 无时段 / 已约满的日期显示为灰色虚线「不可约」。
 
 ## 管理后台
 
 - **预约**：月历上有预约的日子带数字；点某天看当天详情，可确认 / 取消 / 恢复 / 删除。
 - **可约时间**：每周哪些时段、关闭哪些日期、提前开放多少天；保存后预约页即时生效。
+  开始时间只能选 `:00` / `:30`，每个时段固定 60 分钟。
+- **分享**：显示预约页二维码，可下载 PNG / SVG。
 
 ## 改页面内容
 
 - 身份：`index.html` 里搜「寒蝉」和头像字「蝉」；页面标题也在这里。
 - 面向谁 / 聊什么：`index.html` 里 `.about` 那两段。
 - 默认可约时段（新库生效，之后在后台改）：`db.js` 的 `DEFAULT_SETTINGS`。
+
+## 二维码
+
+`qr.png` / `qr.svg` 指向 <https://consult.hancic.site/>，静态文件随镜像发布，
+管理后台「分享」页可直接下载。域名变了需要重新生成这两个文件（可用 `qrcode` 库，
+内容换成新地址）。
 
 ## 已知行为
 

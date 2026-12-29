@@ -17,7 +17,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const db = openDb();
 
 const TZ = 'Asia/Shanghai';
-const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const TIME_RE = /^([01]\d|2[0-3]):(00|30)$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SLOT_RE = /^\d{4}-\d{2}-\d{2} ([01]\d|2[0-3]):[0-5]\d$/;
 const STATUSES = new Set(['pending', 'confirmed', 'cancelled']);
@@ -46,6 +46,18 @@ function sendHtml(res, name, headOnly) {
   if (!existsSync(file)) return send(res, 500, { error: 'missing page: ' + name });
   const body = readFileSync(file);
   res.writeHead(200, { ...HTML_HEADERS, 'content-length': body.length });
+  res.end(headOnly ? undefined : body);
+}
+
+function sendAsset(res, name, type, headOnly) {
+  const file = join(HERE, name);
+  if (!existsSync(file)) return send(res, 404, { error: 'not found' });
+  const body = readFileSync(file);
+  res.writeHead(200, {
+    'content-type': type,
+    'content-length': body.length,
+    'cache-control': 'public, max-age=86400',
+  });
   res.end(headOnly ? undefined : body);
 }
 
@@ -146,7 +158,7 @@ function activeTaken() {
   return new Set(rows.map((r) => r.slot));
 }
 
-function computeDays(settings, taken) {
+function computeAllDays(settings, taken) {
   const blocked = new Set(settings.blockedDates || []);
   const base = beijingDateBase();
   const out = [];
@@ -156,12 +168,33 @@ function computeDays(settings, taken) {
     const m = dt.getUTCMonth();
     const d = dt.getUTCDate();
     const date = y + '-' + pad2(m + 1) + '-' + pad2(d);
-    if (blocked.has(date)) continue;
     const dow = dt.getUTCDay();
-    const times = (settings.weekly[String(dow)] || []).filter((t) => !taken.has(date + ' ' + t));
-    if (times.length) out.push({ date, weekday: dow, times });
+    const configured = settings.weekly[String(dow)] || [];
+    let status = 'available';
+    let reason = '';
+    let times = [];
+    if (blocked.has(date)) {
+      status = 'blocked';
+      reason = '已关闭';
+    } else if (!configured.length) {
+      status = 'unavailable';
+      reason = '当天无时段';
+    } else {
+      times = configured.filter((t) => !taken.has(date + ' ' + t));
+      if (!times.length) {
+        status = 'full';
+        reason = '已约满';
+      }
+    }
+    out.push({ date, weekday: dow, times, status, reason });
   }
   return out;
+}
+
+function computeDays(settings, taken) {
+  return computeAllDays(settings, taken)
+    .filter((d) => d.status === 'available')
+    .map(({ date, weekday, times }) => ({ date, weekday, times }));
 }
 
 // ---------- 校验预约内容 ----------
@@ -196,6 +229,8 @@ async function handler(req, res) {
     if (method === 'GET' || method === 'HEAD') {
       if (path === '/' || path === '/index.html') return sendHtml(res, 'index.html', method === 'HEAD');
       if (path === '/admin' || path === '/admin/' || path === '/admin.html') return sendHtml(res, 'admin.html', method === 'HEAD');
+      if (path === '/qr.png') return sendAsset(res, 'qr.png', 'image/png', method === 'HEAD');
+      if (path === '/qr.svg') return sendAsset(res, 'qr.svg', 'image/svg+xml; charset=utf-8', method === 'HEAD');
       if (path === '/favicon.ico') { res.writeHead(204); return res.end(); }
     }
 
@@ -206,8 +241,13 @@ async function handler(req, res) {
     // 可约时段
     if (path === '/api/slots' && method === 'GET') {
       const settings = getSettings(db);
+      const allDays = computeAllDays(settings, activeTaken());
+      const days = allDays
+        .filter((d) => d.status === 'available')
+        .map(({ date, weekday, times }) => ({ date, weekday, times }));
       return send(res, 200, {
-        days: computeDays(settings, activeTaken()),
+        days,
+        allDays,
         daysAhead: settings.daysAhead,
         today: beijingToday(),
       });
