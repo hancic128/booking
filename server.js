@@ -53,14 +53,14 @@ function sendHtml(res, name, headOnly) {
   res.end(headOnly ? undefined : body);
 }
 
-function sendAsset(res, name, type, headOnly) {
+function sendAsset(res, name, type, headOnly, cacheControl = 'public, max-age=86400') {
   const file = join(HERE, name);
   if (!existsSync(file)) return send(res, 404, { error: 'not found' });
   const body = readFileSync(file);
   res.writeHead(200, {
     'content-type': type,
     'content-length': body.length,
-    'cache-control': 'public, max-age=86400',
+    'cache-control': cacheControl,
   });
   res.end(headOnly ? undefined : body);
 }
@@ -271,7 +271,7 @@ async function handler(req, res) {
     if (method === 'GET' || method === 'HEAD') {
       if (path === '/' || path === '/index.html') return sendHtml(res, 'index.html', method === 'HEAD');
       if (path === '/admin' || path === '/admin/' || path === '/admin.html') return sendHtml(res, 'admin.html', method === 'HEAD');
-      if (path === '/ui.js') return sendAsset(res, 'ui.js', 'application/javascript; charset=utf-8', method === 'HEAD');
+      if (path === '/ui.js') return sendAsset(res, 'ui.js', 'application/javascript; charset=utf-8', method === 'HEAD', 'no-cache');
       if (path === '/qr.png') return sendAsset(res, 'qr.png', 'image/png', method === 'HEAD');
       if (path === '/qr.svg') return sendAsset(res, 'qr.svg', 'image/svg+xml; charset=utf-8', method === 'HEAD');
       if (path === '/favicon.ico') { res.writeHead(204); return res.end(); }
