@@ -1,0 +1,32 @@
+# 交接说明（2026-12-29 更新）
+
+## 目标
+
+给个人做「数据 × AI 免费咨询」的预约系统，链接贴到小红书评论区，手机访问为主。
+部署后：公开预约页 + 自己的管理后台（看预约、设可约时间）。
+
+## 现状（2026-12-29 部署完成）
+
+- 域名：<https://consult.hancic.site>（bj 入口，DNS 指向 49.232.168.161）
+- 代码：本仓库，Node 零依赖（`node:http` + `node:sqlite`，Node ≥ 22.5），Docker 镜像 `node:24-alpine`。
+- 公开页 `index.html`：5 步向导（选时间 → 关于你 → 联系方式 → 想聊的问题 → 核对提交），移动端优先。
+- 后台 `admin.html`：月历 + 当天详情、确认/取消/恢复/删除；每周可约时段、关闭日期、提前开放天数。
+- 服务端 `server.js` / `db.js`：时段由服务端计算（北京时间），预约写 SQLite，同 slot 用部分唯一索引防重。
+- 部署：bj 容器 `booking`（`127.0.0.1:8790`，加入 `nginx_default`），数据 `/root/apps/booking/data/`；
+  app-deploy 配置 `services/booking/`；发布流程 = 打 `v*` tag。
+- 后台登录：nginx + `oauth2-proxy` + Authelia SSO（`/admin`、`/admin/`、`/admin.html`、`/api/admin/*`）。
+- nginx 路由：`hancic-nginx` 模板里的 `consult.hancic.site` server 块。
+- `node test.mjs` 通过（接口）。
+
+## 下一步（可选）
+
+1. 新预约通知（邮件/webhook）；当前需要自己看后台。
+2. 定期备份 `/root/apps/booking/data/`。
+3. 如需更细的限速 / 管理员操作审计，可在应用内补。
+4. 首页 `home.hancic.site` 如需应用卡片，再在 hancic-nginx 的 `apps.json` / `$health_host` 中加。
+
+## 注意
+
+- 有人预约不会自动通知，要自己看后台。
+- 时区固定北京时间；限速：预约 8 次 / 10 分钟 / IP。
+- 身份文案按用户给的事实写的（外企+大厂，电信、视频服务、供应链），别再加没依据的资历。

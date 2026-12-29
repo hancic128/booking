@@ -1,0 +1,186 @@
+// 端到端测试：起一个临时服务 + 临时数据库，跑公开预约与管理接口。
+// 管理接口的访问控制由 nginx（Authelia）负责，应用内不鉴权。
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const tmp = mkdtempSync(join(tmpdir(), 'booking-test-'));
+const PORT = 19000 + Math.floor(Math.random() * 800);
+const base = 'http://127.0.0.1:' + PORT;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const child = spawn(process.execPath, ['server.js'], {
+  cwd: HERE,
+  env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DB_PATH: join(tmp, 'test.db') },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+let stderr = '';
+child.stderr.on('data', (d) => { stderr += d; });
+
+async function req(path, opts = {}) {
+  const headers = {
+    ...(opts.body ? { 'content-type': 'application/json' } : {}),
+    ...(opts.headers || {}),
+  };
+  const res = await fetch(base + path, {
+    method: opts.method || 'GET',
+    headers,
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const text = await res.text();
+  let data = null;
+  try { data = JSON.parse(text); } catch { /* html */ }
+  return { status: res.status, data, text };
+}
+
+let exitCode = 0;
+try {
+  // 等服务起来
+  let up = false;
+  for (let i = 0; i < 80; i++) {
+    try {
+      const r = await fetch(base + '/api/health');
+      if (r.ok) { up = true; break; }
+    } catch { /* 还没起来 */ }
+    await sleep(100);
+  }
+  assert.ok(up, '服务没起来：' + stderr);
+
+  // 页面
+  const page = await req('/');
+  assert.equal(page.status, 200);
+  assert.match(page.text, /免费咨询/);
+  assert.match(page.text, /寒蝉/);
+  assert.doesNotMatch(page.text, /老K/);
+  assert.match(page.text, /架构/);
+  const adminPage = await req('/admin');
+  assert.equal(adminPage.status, 200);
+  assert.match(adminPage.text, /管理后台|预约管理/);
+  assert.doesNotMatch(adminPage.text, /管理密码/);
+
+  // 可约时段
+  const slots = await req('/api/slots');
+  assert.equal(slots.status, 200);
+  assert.ok(slots.data.days.length > 0, '应该至少有一个可约日');
+  const day = slots.data.days[0];
+  const slot = day.date + ' ' + day.times[0];
+
+  // 缺字段
+  let r = await req('/api/bookings', {
+    method: 'POST',
+    body: { name: '', company: '个人', contact: 'wx', problem: 'x', slot },
+  });
+  assert.equal(r.status, 400);
+
+  // 正常预约
+  const booking = { name: '张三', company: '个人', contact: 'wx123', problem: '想用 AI 自动归类客户消息', slot, consent: true };
+  r = await req('/api/bookings', { method: 'POST', body: booking });
+  assert.equal(r.status, 201, r.text);
+  const id1 = r.data.id;
+  assert.ok(id1);
+
+  // 该时段不再可选
+  const slots2 = await req('/api/slots');
+  const d1 = slots2.data.days.find((x) => x.date === day.date);
+  assert.ok(!d1 || !d1.times.includes(day.times[0]), '已约时段不应再出现');
+
+  // 同一时段重复预约 → 409
+  r = await req('/api/bookings', { method: 'POST', body: { ...booking, name: '李四', contact: 'wx456' } });
+  assert.equal(r.status, 409);
+
+  // 管理接口（应用内不鉴权，线上由 nginx 保护）
+  r = await req('/api/admin/settings');
+  assert.equal(r.status, 200);
+  const originalSettings = r.data.settings;
+  assert.ok(originalSettings.weekly);
+  assert.ok(Array.isArray(originalSettings.blockedDates));
+
+  // 当月预约列表
+  const month = slot.slice(0, 7);
+  r = await req('/api/admin/bookings?month=' + month);
+  assert.equal(r.status, 200);
+  assert.equal(r.data.bookings.length, 1);
+  assert.equal(r.data.bookings[0].id, id1);
+  assert.equal(r.data.bookings[0].problem, booking.problem);
+  assert.equal(r.data.bookings[0].consent, true);
+  assert.equal(r.data.bookings[0].status, 'pending');
+
+  // 确认
+  r = await req('/api/admin/bookings/' + id1, { method: 'PATCH', body: { status: 'confirmed' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.booking.status, 'confirmed');
+
+  // 取消 → 时段释放
+  r = await req('/api/admin/bookings/' + id1, { method: 'PATCH', body: { status: 'cancelled' } });
+  assert.equal(r.status, 200);
+  const slots3 = await req('/api/slots');
+  const d2 = slots3.data.days.find((x) => x.date === day.date);
+  assert.ok(d2 && d2.times.includes(day.times[0]), '取消后时段应重新可选');
+
+  // 改到另一天，再抢回原时段，再恢复旧预约 → 应 409
+  assert.ok(slots.data.days.length > 1, '至少需要两个可约日');
+  const otherDay = slots.data.days[1];
+  const slot2 = otherDay.date + ' ' + otherDay.times[0];
+  r = await req('/api/admin/bookings/' + id1, { method: 'PATCH', body: { status: 'pending' } });
+  assert.equal(r.status, 200);
+  r = await req('/api/bookings', { method: 'POST', body: { ...booking, name: '王五', contact: 'wx789', slot: slot2 } });
+  assert.equal(r.status, 201);
+  const id2 = r.data.id;
+  r = await req('/api/admin/bookings/' + id1, { method: 'PATCH', body: { status: 'cancelled' } });
+  assert.equal(r.status, 200);
+  r = await req('/api/bookings', { method: 'POST', body: { ...booking, name: '赵六', contact: 'wx000' } });
+  assert.equal(r.status, 201); // 抢回原时段
+  const id3 = r.data.id;
+  r = await req('/api/admin/bookings/' + id1, { method: 'PATCH', body: { status: 'pending' } });
+  assert.equal(r.status, 409); // 时段已被占
+
+  // 删掉 id2、id3 后恢复 id1
+  r = await req('/api/admin/bookings/' + id2, { method: 'DELETE' });
+  assert.equal(r.status, 200);
+  r = await req('/api/admin/bookings/' + id3, { method: 'DELETE' });
+  assert.equal(r.status, 200);
+  r = await req('/api/admin/bookings/' + id1, { method: 'PATCH', body: { status: 'pending' } });
+  assert.equal(r.status, 200);
+
+  // 设置校验
+  r = await req('/api/admin/settings', { method: 'PUT', body: { ...originalSettings, daysAhead: 999 } });
+  assert.equal(r.status, 400);
+
+  // 清空每周时段 → 无可约时段
+  const emptyWeekly = { '0': [], '1': [], '2': [], '3': [], '4': [], '5': [], '6': [] };
+  r = await req('/api/admin/settings', { method: 'PUT', body: { weekly: emptyWeekly, blockedDates: [], daysAhead: 30 } });
+  assert.equal(r.status, 200);
+  r = await req('/api/slots');
+  assert.equal(r.data.days.length, 0);
+
+  // 关闭日期
+  r = await req('/api/admin/settings', { method: 'PUT', body: { ...originalSettings, blockedDates: [day.date] } });
+  assert.equal(r.status, 200);
+  r = await req('/api/slots');
+  assert.ok(!r.data.days.some((x) => x.date === day.date), '关闭的日期不应出现');
+
+  // 恢复
+  r = await req('/api/admin/settings', { method: 'PUT', body: originalSettings });
+  assert.equal(r.status, 200);
+
+  // 删除
+  r = await req('/api/admin/bookings/' + id1, { method: 'DELETE' });
+  assert.equal(r.status, 200);
+  r = await req('/api/admin/bookings/' + id1, { method: 'DELETE' });
+  assert.equal(r.status, 404);
+
+  console.log('全部接口测试通过 ✓');
+} catch (err) {
+  exitCode = 1;
+  console.error('测试失败：', err);
+  if (stderr) console.error('服务 stderr：\n', stderr.slice(-2000));
+} finally {
+  child.kill('SIGTERM');
+  await sleep(200);
+  rmSync(tmp, { recursive: true, force: true });
+}
+process.exit(exitCode);

@@ -1,0 +1,326 @@
+// 免费咨询预约：公开预约页 + 管理后台，零外部依赖。
+// 管理后台与 /api/admin/* 不在应用内做认证，必须由前置 nginx（Authelia）保护。
+import { createServer } from 'node:http';
+import { randomBytes } from 'node:crypto';
+import { readFileSync, existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openDb, getSettings, saveSettings, nowIso } from './db.js';
+
+const PORT = Number(process.env.PORT || 8790);
+const HOST = process.env.HOST || '0.0.0.0';
+const VERSION = process.env.APP_VERSION || 'dev';
+// 线上由 nginx 反代：只信任 nginx 写入的 X-Real-IP（应用端口仅本机/容器网络可达）。
+// 本地直接访问（没有 nginx）时不读任何转发头，避免伪造 IP 绕过限速。
+const TRUST_PROXY = process.env.TRUST_PROXY === '1';
+const HERE = dirname(fileURLToPath(import.meta.url));
+const db = openDb();
+
+const TZ = 'Asia/Shanghai';
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const SLOT_RE = /^\d{4}-\d{2}-\d{2} ([01]\d|2[0-3]):[0-5]\d$/;
+const STATUSES = new Set(['pending', 'confirmed', 'cancelled']);
+
+// ---------- 基础工具 ----------
+const pad2 = (n) => String(n).padStart(2, '0');
+
+function send(res, code, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(code, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(body),
+    'cache-control': 'no-store',
+  });
+  res.end(body);
+}
+
+const HTML_HEADERS = {
+  'content-type': 'text/html; charset=utf-8',
+  'cache-control': 'no-cache',
+  'x-content-type-options': 'nosniff',
+};
+
+function sendHtml(res, name, headOnly) {
+  const file = join(HERE, name);
+  if (!existsSync(file)) return send(res, 500, { error: 'missing page: ' + name });
+  const body = readFileSync(file);
+  res.writeHead(200, { ...HTML_HEADERS, 'content-length': body.length });
+  res.end(headOnly ? undefined : body);
+}
+
+function badRequest(message) {
+  const err = new Error(message);
+  err.status = 400;
+  return err;
+}
+
+async function readBody(req, limit = 64 * 1024) {
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > limit) {
+      const err = new Error('请求内容过大');
+      err.status = 413;
+      throw err;
+    }
+    chunks.push(c);
+  }
+  if (!chunks.length) return {};
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw badRequest('请求格式不对');
+  }
+}
+
+function clientIp(req) {
+  if (TRUST_PROXY) {
+    const real = req.headers['x-real-ip'];
+    if (typeof real === 'string' && real.trim()) return real.trim();
+  }
+  return req.socket.remoteAddress || 'unknown';
+}
+
+// ---------- 限速（内存） ----------
+const buckets = new Map();
+function rateLimited(key, limit, windowMs) {
+  const now = Date.now();
+  const list = (buckets.get(key) || []).filter((t) => now - t < windowMs);
+  list.push(now);
+  buckets.set(key, list);
+  return list.length > limit;
+}
+
+// ---------- 北京时间日期 ----------
+function beijingDateBase() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date());
+  const get = (t) => parts.find((p) => p.type === t).value;
+  return Date.UTC(+get('year'), +get('month') - 1, +get('day'));
+}
+
+function beijingToday() {
+  const base = beijingDateBase();
+  const d = new Date(base);
+  return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
+}
+
+function addMinutes(time, minutes) {
+  const [h, m] = time.split(':').map(Number);
+  const total = h * 60 + m + minutes;
+  return pad2(Math.floor(total / 60) % 24) + ':' + pad2(total % 60);
+}
+
+// ---------- 设置校验 ----------
+function normalizeSettings(input) {
+  if (!input || typeof input !== 'object') throw badRequest('设置格式不对');
+  const w = input.weekly && typeof input.weekly === 'object' ? input.weekly : {};
+  const weekly = {};
+  for (let d = 0; d < 7; d++) {
+    const raw = Array.isArray(w[d]) ? w[d] : Array.isArray(w[String(d)]) ? w[String(d)] : [];
+    const times = [...new Set(raw.filter((t) => typeof t === 'string' && TIME_RE.test(t)))].sort();
+    if (times.length > 12) throw badRequest('每天最多 12 个时段');
+    weekly[String(d)] = times;
+  }
+
+  const rawBlocked = Array.isArray(input.blockedDates) ? input.blockedDates : [];
+  const blockedDates = [...new Set(rawBlocked.filter((s) => typeof s === 'string' && DATE_RE.test(s)))].sort();
+  if (blockedDates.length > 365) throw badRequest('关闭日期太多了');
+
+  let daysAhead = 30;
+  if (input.daysAhead !== undefined && input.daysAhead !== null) {
+    daysAhead = Number(input.daysAhead);
+    if (!Number.isInteger(daysAhead) || daysAhead < 1 || daysAhead > 90) {
+      throw badRequest('提前开放天数需在 1–90 之间');
+    }
+  }
+  return { weekly, blockedDates, daysAhead };
+}
+
+// ---------- 可约时段 ----------
+function activeTaken() {
+  const rows = db.prepare("SELECT slot FROM bookings WHERE status <> 'cancelled'").all();
+  return new Set(rows.map((r) => r.slot));
+}
+
+function computeDays(settings, taken) {
+  const blocked = new Set(settings.blockedDates || []);
+  const base = beijingDateBase();
+  const out = [];
+  for (let i = 1; i <= settings.daysAhead; i++) {
+    const dt = new Date(base + i * 86400000);
+    const y = dt.getUTCFullYear();
+    const m = dt.getUTCMonth();
+    const d = dt.getUTCDate();
+    const date = y + '-' + pad2(m + 1) + '-' + pad2(d);
+    if (blocked.has(date)) continue;
+    const dow = dt.getUTCDay();
+    const times = (settings.weekly[String(dow)] || []).filter((t) => !taken.has(date + ' ' + t));
+    if (times.length) out.push({ date, weekday: dow, times });
+  }
+  return out;
+}
+
+// ---------- 校验预约内容 ----------
+function normalizeBooking(body) {
+  if (!body || typeof body !== 'object') throw badRequest('请求格式不对');
+  const str = (v) => (typeof v === 'string' ? v.trim() : '');
+  const name = str(body.name);
+  const company = str(body.company);
+  const contact = str(body.contact);
+  const problem = str(body.problem);
+  const slot = str(body.slot);
+  if (!name || name.length > 60) throw badRequest('称呼不能为空，且不超过 60 字');
+  if (!company || company.length > 100) throw badRequest('公司 / 行业不能为空，且不超过 100 字');
+  if (!contact || contact.length > 120) throw badRequest('联系方式不能为空，且不超过 120 字');
+  if (!problem || problem.length > 1000) throw badRequest('问题不能为空，且不超过 1000 字');
+  if (!SLOT_RE.test(slot)) throw badRequest('时段格式不对');
+  return { name, company, contact, problem, slot, consent: body.consent ? 1 : 0 };
+}
+
+function bookingPayload(row) {
+  return { ...row, consent: !!row.consent };
+}
+
+// ---------- 路由 ----------
+async function handler(req, res) {
+  try {
+    const url = new URL(req.url, 'http://localhost');
+    const path = url.pathname;
+    const method = req.method || 'GET';
+    const ip = clientIp(req);
+
+    if (method === 'GET' || method === 'HEAD') {
+      if (path === '/' || path === '/index.html') return sendHtml(res, 'index.html', method === 'HEAD');
+      if (path === '/admin' || path === '/admin/' || path === '/admin.html') return sendHtml(res, 'admin.html', method === 'HEAD');
+      if (path === '/favicon.ico') { res.writeHead(204); return res.end(); }
+    }
+
+    if (path === '/api/health' && method === 'GET') {
+      return send(res, 200, { ok: true, version: VERSION });
+    }
+
+    // 可约时段
+    if (path === '/api/slots' && method === 'GET') {
+      const settings = getSettings(db);
+      return send(res, 200, {
+        days: computeDays(settings, activeTaken()),
+        daysAhead: settings.daysAhead,
+        today: beijingToday(),
+      });
+    }
+
+    // 提交预约
+    if (path === '/api/bookings' && method === 'POST') {
+      if (rateLimited('booking:' + ip, 8, 10 * 60 * 1000)) {
+        return send(res, 429, { error: '提交太频繁，请稍后再试' });
+      }
+      const body = normalizeBooking(await readBody(req));
+      const settings = getSettings(db);
+      const days = computeDays(settings, activeTaken());
+      const date = body.slot.slice(0, 10);
+      const time = body.slot.slice(11, 16);
+      const day = days.find((d) => d.date === date);
+      if (!day || !day.times.includes(time)) {
+        return send(res, 409, { error: '这个时段已经约走或不可用，请换一个时间' });
+      }
+      const id = randomBytes(8).toString('hex');
+      const now = nowIso();
+      try {
+        db.prepare(
+          `INSERT INTO bookings (id, name, company, contact, problem, consent, slot, slot_end, status, created_at, updated_at, ip)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
+        ).run(id, body.name, body.company, body.contact, body.problem, body.consent, body.slot, addMinutes(time, 60), 'pending', now, now, ip);
+      } catch (err) {
+        if (String(err && err.message).includes('UNIQUE')) {
+          return send(res, 409, { error: '这个时段刚被约走，请换一个时间' });
+        }
+        throw err;
+      }
+      return send(res, 201, { ok: true, id, slot: body.slot, slotEnd: addMinutes(time, 60) });
+    }
+
+    // 管理接口：由前置 nginx（Authelia）保护，应用内不再做认证
+    if (path.startsWith('/api/admin/')) {
+      if (path === '/api/admin/settings' && method === 'GET') {
+        return send(res, 200, { settings: getSettings(db), today: beijingToday() });
+      }
+
+      if (path === '/api/admin/settings' && method === 'PUT') {
+        const body = await readBody(req);
+        const settings = normalizeSettings(body);
+        saveSettings(db, settings);
+        return send(res, 200, { settings });
+      }
+
+      if (path === '/api/admin/bookings' && method === 'GET') {
+        const month = url.searchParams.get('month') || '';
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw badRequest('月份格式不对');
+        const [y, m] = month.split('-').map(Number);
+        const next = new Date(Date.UTC(y, m, 1));
+        const from = month + '-01 00:00';
+        const to = next.getUTCFullYear() + '-' + pad2(next.getUTCMonth() + 1) + '-01 00:00';
+        const rows = db.prepare('SELECT * FROM bookings WHERE slot >= ? AND slot < ? ORDER BY slot ASC, created_at ASC').all(from, to);
+        const bookings = rows.map(bookingPayload);
+        const counts = { pending: 0, confirmed: 0, cancelled: 0 };
+        for (const b of rows) counts[b.status] = (counts[b.status] || 0) + 1;
+        return send(res, 200, { month, bookings, counts });
+      }
+
+      const m = path.match(/^\/api\/admin\/bookings\/([A-Za-z0-9_-]+)$/);
+      if (m && method === 'PATCH') {
+        const id = m[1];
+        const body = await readBody(req);
+        const status = typeof body.status === 'string' ? body.status : '';
+        if (!STATUSES.has(status)) throw badRequest('状态不对');
+        const exists = db.prepare('SELECT id FROM bookings WHERE id = ?').get(id);
+        if (!exists) return send(res, 404, { error: '这条预约不存在' });
+        try {
+          db.prepare('UPDATE bookings SET status = ?, updated_at = ? WHERE id = ?').run(status, nowIso(), id);
+        } catch (err) {
+          if (String(err && err.message).includes('UNIQUE')) {
+            return send(res, 409, { error: '这个时段已有其他预约，先处理那一条' });
+          }
+          throw err;
+        }
+        const row = db.prepare('SELECT * FROM bookings WHERE id = ?').get(id);
+        return send(res, 200, { ok: true, booking: bookingPayload(row) });
+      }
+
+      if (m && method === 'DELETE') {
+        const id = m[1];
+        const info = db.prepare('DELETE FROM bookings WHERE id = ?').run(id);
+        if (!info.changes) return send(res, 404, { error: '这条预约不存在' });
+        return send(res, 200, { ok: true });
+      }
+    }
+
+    return send(res, 404, { error: 'not found' });
+  } catch (err) {
+    if (err && err.status) return send(res, err.status, { error: err.message });
+    console.error(err);
+    return send(res, 500, { error: '服务器出错了，请稍后再试' });
+  }
+}
+
+// ---------- 启动 ----------
+let server;
+const TLS_CERT = process.env.TLS_CERT;
+const TLS_KEY = process.env.TLS_KEY;
+
+if (TLS_CERT && TLS_KEY) {
+  const { createServer: createHttpsServer } = await import('node:https');
+  server = createHttpsServer({ cert: readFileSync(TLS_CERT), key: readFileSync(TLS_KEY) }, handler);
+} else {
+  server = createServer(handler);
+}
+
+server.listen(PORT, HOST, () => {
+  const scheme = TLS_CERT && TLS_KEY ? 'https' : 'http';
+  console.log(`预约服务已启动：${scheme}://localhost:${PORT}`);
+  console.log(`管理后台：${scheme}://localhost:${PORT}/admin（需由 nginx 做访问控制）`);
+  console.warn('注意：/admin 与 /api/admin/* 在应用内没有登录校验，务必放在 nginx 的 Authelia 保护之后。');
+});

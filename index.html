@@ -1,0 +1,658 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0c2f26">
+<title>免费咨询 · 数据 × AI</title>
+<meta name="description" content="免费咨询，60 分钟一对一：数据或 AI 上卡住的事，聊一小时。面向小团队和个体经营者。">
+<style>
+  :root{
+    --bg:#f2eee5;
+    --paper:#fdfbf7;
+    --ink:#1b211d;
+    --muted:#74796f;
+    --line:#e6e0d3;
+    --green:#155645;
+    --green-hover:#0f4537;
+    --green-soft:#e6f0ec;
+    --amber:#e8a13c;
+    --cream:#f5f0e3;
+    --btn-ink:#fffdf6;
+    --err:#b42318;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    line-height:1.65;-webkit-font-smoothing:antialiased;
+  }
+  [hidden]{display:none !important}
+  a{color:var(--green)}
+  button{font-family:inherit}
+  button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
+    outline:2px solid var(--green);outline-offset:2px;
+  }
+
+  /* ---------- 首屏 ---------- */
+  .hero{
+    position:relative;color:var(--cream);padding-bottom:86px;
+    background:
+      radial-gradient(70% 90% at 90% 0%, rgba(232,161,60,.16), transparent 62%),
+      radial-gradient(80% 90% at 0% 100%, rgba(54,140,112,.35), transparent 62%),
+      linear-gradient(160deg, #0d352a 0%, #0c2f26 55%, #0a2620 100%);
+  }
+  .topbar{
+    max-width:720px;margin:0 auto;padding:16px 20px 0;
+    display:flex;align-items:center;justify-content:space-between;
+  }
+  .brand{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;letter-spacing:.02em;color:var(--cream)}
+  .brand-dot{width:8px;height:8px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 4px rgba(232,161,60,.18)}
+
+  .hero-inner{max-width:720px;margin:0 auto;padding:26px 20px 0}
+  .kicker{
+    display:inline-flex;align-items:center;gap:8px;margin:0 0 14px;
+    font-size:12px;letter-spacing:.08em;color:var(--amber);
+  }
+  .kicker::before{content:"";width:16px;height:1px;background:var(--amber)}
+  .hero h1{
+    font-size:clamp(30px,7.4vw,44px);line-height:1.18;letter-spacing:-.02em;
+    font-weight:700;margin:0 0 14px;
+  }
+  .hero h1 em{
+    font-style:normal;color:var(--amber);font-weight:600;white-space:nowrap;
+    font-family:"Songti SC","STSong","Noto Serif SC","Source Han Serif SC",serif;
+  }
+  .sub{font-size:15.5px;line-height:1.75;color:rgba(245,240,227,.8);margin:0 0 20px}
+
+  .me{
+    display:flex;gap:12px;align-items:flex-start;margin:0 0 18px;
+    padding:12px 14px;border-radius:14px;
+    border:1px solid rgba(245,240,227,.14);background:rgba(255,255,255,.05);
+  }
+  .avatar{
+    flex:0 0 auto;width:42px;height:42px;border-radius:50%;background:var(--amber);
+    color:#1d1a12;display:grid;place-items:center;font-weight:700;font-size:18px;
+  }
+  .me-name{margin:0 0 4px;font-size:14px;font-weight:650;color:var(--cream)}
+  .me-desc{margin:0;font-size:12.5px;line-height:1.6;color:rgba(245,240,227,.7)}
+
+  .about{display:grid;gap:10px;margin:0 0 10px}
+  .about-item{display:grid;grid-template-columns:48px 1fr;gap:10px;align-items:baseline}
+  .about-item h2{margin:0;font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--amber)}
+  .about-item p{margin:0;font-size:13.5px;line-height:1.6;color:rgba(245,240,227,.8)}
+  .scope-note{margin:10px 0 16px;font-size:12.5px;color:rgba(245,240,227,.55)}
+
+  .hour{display:grid;gap:4px;margin:0 0 20px}
+  .hour div{font-size:12.5px;line-height:1.6;color:rgba(245,240,227,.75)}
+  .hour b{color:var(--amber);font-weight:600;margin-right:6px}
+  .micro{margin:10px 0 0;font-size:12.5px;color:rgba(245,240,227,.55)}
+
+  /* ---------- 按钮 ---------- */
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    padding:12px 22px;border-radius:999px;border:1px solid transparent;
+    font-size:15px;font-weight:600;line-height:1.2;cursor:pointer;text-decoration:none;
+    transition:transform .15s ease, background .15s ease, border-color .15s ease;
+  }
+  .btn:hover{transform:translateY(-1px)} .btn:active{transform:translateY(0)}
+  .btn-primary{background:var(--green);color:var(--btn-ink);border-color:var(--green)}
+  .btn-primary:hover{background:var(--green-hover)}
+  .btn-amber{background:var(--amber);color:#1d1a12;border-color:var(--amber)}
+  .btn-ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+  .btn-ghost:hover{border-color:var(--green)}
+  .btn:disabled{opacity:.6;cursor:default;transform:none}
+
+  /* ---------- 预约卡 ---------- */
+  .wizard-wrap{max-width:760px;margin:-48px auto 0;padding:0 16px;position:relative;z-index:2}
+  .wizard{
+    background:var(--paper);border-radius:18px;
+    box-shadow:0 40px 80px -40px rgba(9,32,25,.45), 0 0 0 1px rgba(20,35,28,.04);
+    padding:22px 18px 20px;scroll-margin-top:16px;
+  }
+  .progress{height:4px;background:var(--line);border-radius:99px;overflow:hidden}
+  .progress span{display:block;height:100%;width:20%;background:var(--green);border-radius:99px;transition:width .35s ease}
+  .progress-label{margin:10px 0 22px;font-size:12.5px;color:var(--muted);letter-spacing:.02em}
+
+  .step{display:none}
+  .step.active{display:block;animation:rise .28s ease both}
+  @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+  .q{font-size:18px;font-weight:650;letter-spacing:-.01em;margin:0 0 6px}
+  .q-hint{font-size:13px;color:var(--muted);margin:0 0 16px}
+
+  .dates{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 8px;margin:0 -2px;scrollbar-width:none}
+  .dates::-webkit-scrollbar{display:none}
+  .date{
+    flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:1px;
+    min-width:72px;padding:10px 8px 8px;border-radius:14px;
+    border:1px solid var(--line);background:#fff;color:var(--ink);
+    font:inherit;cursor:pointer;transition:border-color .15s, background .15s;
+  }
+  .date small{font-size:11px;color:var(--muted)}
+  .date strong{font-size:19px;line-height:1.2;font-weight:650}
+  .date span{font-size:11px;color:var(--muted)}
+  .date[aria-pressed="true"]{background:var(--green);border-color:var(--green);color:var(--btn-ink)}
+  .date[aria-pressed="true"] small,.date[aria-pressed="true"] span{color:#cfe0d8}
+  .no-slots{font-size:13.5px;color:var(--muted);margin:12px 0 0}
+
+  .time-row{margin-top:22px}
+  .time-label{font-size:12.5px;color:var(--muted);margin:0 0 8px;letter-spacing:.02em}
+  .times{display:flex;flex-wrap:wrap;gap:8px;min-height:44px}
+  .time{
+    padding:10px 16px;border-radius:12px;border:1px solid var(--line);
+    background:#fff;color:var(--ink);font:inherit;font-size:14px;cursor:pointer;
+    transition:border-color .15s, background .15s;
+  }
+  .time[aria-pressed="true"]{background:var(--green);border-color:var(--green);color:#fff}
+  .time-empty{color:var(--muted);font-size:13px;padding:10px 2px;margin:0}
+
+  .field{display:block;margin:0 0 18px}
+  .field:last-child{margin-bottom:0}
+  .field label{display:block;font-size:13.5px;font-weight:600;margin:0 0 7px}
+  input[type="text"],textarea{
+    width:100%;font:inherit;font-size:15px;padding:13px 14px;border-radius:12px;
+    background:#fff;border:1px solid var(--line);color:var(--ink);
+  }
+  input[type="text"]::placeholder,textarea::placeholder{color:#a5a99f}
+  input[type="text"]:focus,textarea:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px rgba(21,86,69,.14)}
+  textarea{min-height:110px;resize:vertical}
+
+  .review{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff;margin:0}
+  .review .row{
+    display:grid;grid-template-columns:66px 1fr auto;gap:10px;align-items:start;
+    padding:12px 12px;border-bottom:1px solid var(--line);
+  }
+  .review .row:last-child{border-bottom:0}
+  .review dt{font-size:12.5px;color:var(--muted);padding-top:2px}
+  .review dd{margin:0;font-size:14px;word-break:break-word}
+  .edit{border:0;background:none;color:var(--green);font-size:12.5px;cursor:pointer;padding:2px 4px;text-decoration:underline}
+  .consent{display:flex;gap:9px;align-items:flex-start;margin:16px 0 0;font-size:13px;color:var(--muted);cursor:pointer}
+  .consent input{margin-top:3px}
+
+  .form-error{margin:14px 0 0;color:var(--err);font-size:13.5px;min-height:1em}
+  .wizard-nav{display:flex;align-items:center;gap:12px;margin-top:18px;padding-top:18px;border-top:1px solid var(--line)}
+  .wizard-nav .spacer{flex:1}
+
+  /* ---------- 提交成功 ---------- */
+  .success{padding:6px 0 8px}
+  .check{
+    width:44px;height:44px;border-radius:50%;background:var(--green-soft);color:var(--green);
+    display:grid;place-items:center;font-size:21px;font-weight:700;margin:0 0 12px;
+  }
+  .success h2{font-size:20px;margin:0 0 8px;letter-spacing:-.01em}
+  .summary{
+    white-space:pre-wrap;word-break:break-word;background:#f3efe6;border-radius:14px;
+    padding:14px 16px;font-size:13.5px;line-height:1.7;margin:16px 0;font-family:inherit;
+  }
+  .actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+
+  footer{max-width:760px;margin:26px auto 0;padding:0 20px 44px;color:var(--muted);font-size:12.5px;text-align:center}
+  footer p{margin:0}
+
+  @media (min-width:600px){
+    .about{grid-template-columns:1fr 1fr;gap:10px}
+    .about-item{
+      display:block;border:1px solid rgba(245,240,227,.14);background:rgba(255,255,255,.05);
+      border-radius:14px;padding:13px 14px;
+    }
+    .about-item h2{margin:0 0 4px}
+    .hero{padding-bottom:104px}
+    .hero-inner{padding-top:34px}
+    .wizard-wrap{margin-top:-62px;padding:0 20px}
+    .wizard{padding:30px 34px 26px;border-radius:22px}
+    .topbar{padding-top:22px}
+    .q{font-size:19px}
+    .dates{flex-wrap:wrap;overflow:visible;margin:0;padding:0}
+    .review .row{grid-template-columns:84px 1fr auto;gap:12px;padding:13px 16px}
+    .q-hint{margin-bottom:18px}
+    .time-row{margin-top:24px}
+    .wizard-nav{margin-top:22px;padding-top:20px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{animation:none !important;transition:none !important}
+    html{scroll-behavior:auto}
+  }
+</style>
+</head>
+<body>
+<section class="hero">
+  <nav class="topbar">
+    <span class="brand"><span class="brand-dot"></span>数据 × AI 免费咨询</span>
+  </nav>
+  <div class="hero-inner">
+    <p class="kicker">免费 · 60 分钟 · 一对一</p>
+    <h1>免费咨询，<em>聊一小时。</em></h1>
+    <p class="sub">数据或 AI 上卡住的事——想提效、工具试了没跑通、不知道从哪下手，都可以聊。</p>
+
+    <!-- 身份：改「寒蝉」和头像字「蝉」即可 -->
+    <div class="me">
+      <div class="avatar" aria-hidden="true">蝉</div>
+      <div class="me-body">
+        <p class="me-name">寒蝉 · 10+ 年数据 / 后端 / 架构</p>
+        <p class="me-desc">待过外企和大厂，做过电信、视频服务、供应链业务。擅长把需求拆成可验证的小步骤，判断“做不做得成、先做哪步、大概多少投入”。</p>
+      </div>
+    </div>
+
+    <div class="about">
+      <div class="about-item">
+        <h2>面向谁</h2>
+        <p>小团队、个体经营者、业务负责人——想用数据或 AI 提效，但还没想清楚从哪下手。</p>
+      </div>
+      <div class="about-item">
+        <h2>聊什么</h2>
+        <p>AI 提效、数据整理、自动化、工具选型；先做哪一步、大概要投入多少。</p>
+      </div>
+    </div>
+    <p class="scope-note">不写代码、不搭系统、不代运营；只给方向和判断，落地可以另谈。</p>
+
+    <div class="hour">
+      <div><b>0–30′</b>听你说：业务、问题、已经试过什么</div>
+      <div><b>30–60′</b>给建议：方向、优先级、先动手的几件事</div>
+    </div>
+
+    <a class="btn btn-amber" href="#wizard">选个时间 →</a>
+    <p class="micro">不用准备材料，带上你卡住的那个问题就行。</p>
+  </div>
+</section>
+
+<div class="wizard-wrap">
+  <section class="wizard" id="wizard">
+    <div class="wizard-head" id="wizardHead">
+      <div class="progress"><span id="progressBar"></span></div>
+      <p class="progress-label">第 <span id="stepNo">1</span> 步，共 5 步 · <span id="stepTitle">选个时间</span></p>
+    </div>
+
+    <form id="wizardForm" novalidate>
+      <div class="step active" data-step="1">
+        <p class="q">选个时间</p>
+        <p class="q-hint">每次 60 分钟，按北京时间（UTC+8）。</p>
+        <div class="dates" id="dates"><p class="time-empty">加载可约时间…</p></div>
+        <p class="no-slots" id="noSlots" hidden>近期没有可约时段，过几天再来看看。</p>
+        <div class="time-row">
+          <p class="time-label">可选时间</p>
+          <div class="times" id="times"></div>
+        </div>
+      </div>
+
+      <div class="step" data-step="2">
+        <p class="q">先认识一下</p>
+        <p class="q-hint">怎么称呼你，以及在做什么。</p>
+        <div class="field">
+          <label for="name">称呼</label>
+          <input id="name" type="text" autocomplete="name" placeholder="怎么称呼你">
+        </div>
+        <div class="field">
+          <label for="company">公司 / 行业</label>
+          <input id="company" type="text" autocomplete="organization" placeholder="写「个人」也可以">
+        </div>
+      </div>
+
+      <div class="step" data-step="3">
+        <p class="q">怎么联系你</p>
+        <p class="q-hint">只用来确认时间。微信或邮箱都行。</p>
+        <div class="field">
+          <label for="contact">微信或邮箱</label>
+          <input id="contact" type="text" placeholder="微信号或邮箱">
+        </div>
+      </div>
+
+      <div class="step" data-step="4">
+        <p class="q">想聊点什么</p>
+        <p class="q-hint">写一个就够，越具体越好。不确定也没关系。</p>
+        <div class="field">
+          <label for="problem">现在最想解决的 1 个问题</label>
+          <textarea id="problem" placeholder="比如：客户消息太多，想用 AI 自动归类，但不知道能做到什么程度"></textarea>
+        </div>
+      </div>
+
+      <div class="step" data-step="5">
+        <p class="q">核对一下</p>
+        <p class="q-hint">没问题就提交。提交后我会在 24 小时内回复确认；时间以我确认的为准。</p>
+        <dl class="review">
+          <div class="row"><dt>时间</dt><dd id="rvSlot"></dd><button type="button" class="edit" data-jump="1">改</button></div>
+          <div class="row"><dt>称呼</dt><dd id="rvName"></dd><button type="button" class="edit" data-jump="2">改</button></div>
+          <div class="row"><dt>公司 / 行业</dt><dd id="rvCompany"></dd><button type="button" class="edit" data-jump="2">改</button></div>
+          <div class="row"><dt>联系方式</dt><dd id="rvContact"></dd><button type="button" class="edit" data-jump="3">改</button></div>
+          <div class="row"><dt>问题</dt><dd id="rvProblem"></dd><button type="button" class="edit" data-jump="4">改</button></div>
+        </dl>
+        <label class="consent"><input type="checkbox" id="consent"> 我同意你把这次咨询的脱敏结论作为案例展示（可选）</label>
+      </div>
+
+      <p class="form-error" id="formError" aria-live="polite"></p>
+      <div class="wizard-nav">
+        <button type="button" class="btn btn-ghost" id="backBtn" hidden>← 上一步</button>
+        <span class="spacer"></span>
+        <button type="submit" class="btn btn-primary" id="nextBtn">下一步 →</button>
+      </div>
+    </form>
+
+    <div class="success" id="success" hidden>
+      <div class="check">✓</div>
+      <h2 id="successTitle">已提交，等确认</h2>
+      <p class="q-hint" id="successHint"></p>
+      <p class="summary" id="summary"></p>
+      <div class="actions">
+        <button type="button" class="btn btn-primary" id="copyBtn">复制预约信息</button>
+        <button type="button" class="btn btn-ghost" id="resetBtn">再约一个时间</button>
+      </div>
+      <p class="q-hint" style="margin:16px 0 0">时间以我回复确认为准。</p>
+    </div>
+  </section>
+</div>
+
+<footer>
+  <p>寒蝉 · 数据 × AI 免费咨询</p>
+</footer>
+
+<script>
+(function () {
+  'use strict';
+
+  const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  const STEP_TITLES = ['选个时间', '关于你', '联系方式', '想聊的问题', '确认提交'];
+  const TOTAL_STEPS = STEP_TITLES.length;
+  const pad = (n) => String(n).padStart(2, '0');
+  const $ = (id) => document.getElementById(id);
+
+  let days = [];
+  let selectedDateStr = null;
+  let selectedSlot = null;
+  let currentStep = 1;
+  let lastSummary = '';
+
+  function endTime(start) {
+    const [h, m] = start.split(':').map(Number);
+    const total = h * 60 + m + 60;
+    return pad(Math.floor(total / 60) % 24) + ':' + pad(total % 60);
+  }
+
+  // ---------- 加载可约时段 ----------
+  function adaptDay(raw) {
+    const [y, m, d] = raw.date.split('-').map(Number);
+    return { dateStr: raw.date, y, m: m - 1, d, dow: raw.weekday, times: raw.times || [] };
+  }
+
+  async function loadSlots() {
+    $('dates').innerHTML = '<p class="time-empty">加载可约时间…</p>';
+    try {
+      const res = await fetch('/api/slots', { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      days = (data.days || []).map(adaptDay);
+
+      if (selectedDateStr && !days.some((x) => x.dateStr === selectedDateStr)) {
+        selectedDateStr = null;
+        selectedSlot = null;
+      }
+      if (selectedSlot) {
+        const day = days.find((x) => x.dateStr === selectedSlot.dateStr);
+        if (!day || !day.times.includes(selectedSlot.time)) selectedSlot = null;
+      }
+      renderDates();
+      renderTimes();
+    } catch (err) {
+      days = [];
+      const wrap = $('dates');
+      wrap.innerHTML = '';
+      const p = document.createElement('p');
+      p.className = 'time-empty';
+      p.textContent = '可约时间加载失败。';
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'time';
+      retry.textContent = '重试';
+      retry.addEventListener('click', loadSlots);
+      wrap.appendChild(p);
+      wrap.appendChild(retry);
+      $('noSlots').hidden = true;
+    }
+  }
+
+  function renderDates() {
+    const wrap = $('dates');
+    wrap.innerHTML = '';
+    $('noSlots').hidden = days.length > 0;
+    for (const day of days) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'date';
+      btn.dataset.date = day.dateStr;
+      btn.setAttribute('aria-pressed', selectedDateStr === day.dateStr ? 'true' : 'false');
+      btn.innerHTML = '<small>' + (day.m + 1) + '月</small><strong>' + day.d + '</strong><span>' + WEEKDAYS[day.dow] + '</span>';
+      btn.addEventListener('click', () => selectDate(day.dateStr));
+      wrap.appendChild(btn);
+    }
+  }
+
+  function selectDate(dateStr) {
+    selectedDateStr = dateStr;
+    selectedSlot = null;
+    $('formError').textContent = '';
+    renderDates();
+    const day = days.find((x) => x.dateStr === dateStr);
+    if (day && day.times.length === 1) selectTime(day, day.times[0]);
+    else renderTimes();
+  }
+
+  function selectTime(day, t) {
+    selectedSlot = {
+      key: day.dateStr + ' ' + t,
+      dateStr: day.dateStr,
+      time: t,
+      label: (day.m + 1) + '月' + day.d + '日（' + WEEKDAYS[day.dow] + '）' + t + '–' + endTime(t),
+    };
+    $('formError').textContent = '';
+    renderTimes();
+  }
+
+  function renderTimes() {
+    const wrap = $('times');
+    wrap.innerHTML = '';
+    if (!selectedDateStr) {
+      const p = document.createElement('p');
+      p.className = 'time-empty';
+      p.textContent = '先选一个日期，再看可约时间。';
+      wrap.appendChild(p);
+      return;
+    }
+    const day = days.find((x) => x.dateStr === selectedDateStr);
+    if (!day) return;
+    for (const t of day.times) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'time';
+      btn.setAttribute('aria-pressed', selectedSlot && selectedDateStr === day.dateStr && selectedSlot.time === t ? 'true' : 'false');
+      btn.textContent = t + '–' + endTime(t);
+      btn.addEventListener('click', () => selectTime(day, t));
+      wrap.appendChild(btn);
+    }
+  }
+
+  // ---------- 步骤 ----------
+  function showStep(n, scroll) {
+    currentStep = n;
+    document.querySelectorAll('.step').forEach((el) => {
+      el.classList.toggle('active', Number(el.dataset.step) === n);
+    });
+    $('progressBar').style.width = (n / TOTAL_STEPS) * 100 + '%';
+    $('stepNo').textContent = n;
+    $('stepTitle').textContent = STEP_TITLES[n - 1];
+    $('backBtn').hidden = n === 1;
+    $('nextBtn').textContent = n === TOTAL_STEPS ? '提交预约' : '下一步 →';
+    $('formError').textContent = '';
+    if (n === TOTAL_STEPS) fillReview();
+    if (scroll !== false) $('wizard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function fillReview() {
+    $('rvSlot').textContent = selectedSlot ? selectedSlot.label : '';
+    $('rvName').textContent = $('name').value.trim();
+    $('rvCompany').textContent = $('company').value.trim();
+    $('rvContact').textContent = $('contact').value.trim();
+    $('rvProblem').textContent = $('problem').value.trim();
+  }
+
+  function fail(message, focusId) {
+    $('formError').textContent = message;
+    if (focusId) $(focusId).focus();
+    return false;
+  }
+
+  function validateStep(n) {
+    if (n === 1) {
+      if (!selectedSlot) {
+        $('formError').textContent = '先选一个日期和时间。';
+        return false;
+      }
+      return true;
+    }
+    if (n === 2) {
+      if (!$('name').value.trim()) return fail('还没填称呼。', 'name');
+      if (!$('company').value.trim()) return fail('还没填公司 / 行业，写「个人」也可以。', 'company');
+      return true;
+    }
+    if (n === 3) {
+      if (!$('contact').value.trim()) return fail('留一个联系方式，方便确认时间。', 'contact');
+      return true;
+    }
+    if (n === 4) {
+      if (!$('problem').value.trim()) return fail('写一句你最想解决的问题。', 'problem');
+      return true;
+    }
+    return true;
+  }
+
+  async function onNext() {
+    if (!validateStep(currentStep)) return;
+    if (currentStep < TOTAL_STEPS) {
+      showStep(currentStep + 1);
+      return;
+    }
+    await submitBooking();
+  }
+
+  // ---------- 提交 ----------
+  function buildSummary(p) {
+    const lines = [
+      '预约时间：' + p.slotLabel + '（北京时间）',
+      '称呼：' + p.name,
+      '公司 / 行业：' + p.company,
+      '联系方式：' + p.contact,
+      '想解决的问题：' + p.problem,
+    ];
+    if (p.consent) lines.push('案例展示：同意（脱敏后）');
+    return lines.join('\n');
+  }
+
+  async function submitBooking() {
+    const payload = {
+      name: $('name').value.trim(),
+      company: $('company').value.trim(),
+      contact: $('contact').value.trim(),
+      problem: $('problem').value.trim(),
+      consent: $('consent').checked,
+      slot: selectedSlot.key,
+    };
+    const summary = buildSummary({
+      ...payload,
+      slotLabel: selectedSlot.label,
+    });
+    const btn = $('nextBtn');
+    btn.disabled = true;
+    btn.textContent = '提交中…';
+    try {
+      const res = await fetch('/api/bookings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      let data = null;
+      try { data = await res.json(); } catch (e) { /* ignore */ }
+      if (res.status === 409) {
+        btn.disabled = false;
+        btn.textContent = '提交预约';
+        selectedSlot = null;
+        await loadSlots();
+        showStep(1);
+        $('formError').textContent = (data && data.error) || '这个时段刚被约走，换个时间吧。';
+        return;
+      }
+      if (!res.ok) throw new Error((data && data.error) || ('HTTP ' + res.status));
+      showSuccess(summary);
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = '提交预约';
+      fail('提交失败，请稍后重试。');
+    }
+  }
+
+  function showSuccess(summary) {
+    lastSummary = summary;
+    $('summary').textContent = summary;
+    $('successHint').textContent = '已收到，我会在 24 小时内回复确认。';
+    $('wizardHead').hidden = true;
+    $('wizardForm').hidden = true;
+    $('success').hidden = false;
+    $('wizard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  async function resetBooking() {
+    $('wizardForm').reset();
+    selectedSlot = null;
+    selectedDateStr = null;
+    lastSummary = '';
+    $('success').hidden = true;
+    $('wizardHead').hidden = false;
+    $('wizardForm').hidden = false;
+    showStep(1);
+    await loadSlots();
+  }
+
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (e) { /* 降级 */ }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+
+  // ---------- 事件 ----------
+  $('wizardForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    onNext();
+  });
+  $('backBtn').addEventListener('click', () => {
+    if (currentStep > 1) showStep(currentStep - 1);
+  });
+  document.querySelectorAll('.edit').forEach((btn) => {
+    btn.addEventListener('click', () => showStep(Number(btn.dataset.jump)));
+  });
+  $('resetBtn').addEventListener('click', resetBooking);
+  $('copyBtn').addEventListener('click', async () => {
+    const ok = await copyText(lastSummary);
+    const btn = $('copyBtn');
+    const original = btn.textContent;
+    btn.textContent = ok ? '已复制' : '复制失败，请手动选中';
+    setTimeout(() => { btn.textContent = original; }, 1800);
+  });
+
+  // ---------- 初始化 ----------
+  showStep(1, false);
+  loadSlots();
+})();
+</script>
+</body>
+</html>

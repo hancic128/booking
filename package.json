@@ -1,0 +1,12 @@
+{
+  "name": "booking-consult",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "数据 × AI 免费咨询预约：预约页 + 管理后台（零依赖 Node 服务）",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.mjs"
+  },
+  "engines": { "node": ">=22.5" }
+}
