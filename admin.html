@@ -485,9 +485,12 @@
       card.appendChild(p);
     };
     const fullName = (b.name || '') + (b.title || '');
-    const identity = b.identity === 'company' ? '企业' : b.identity === 'individual' ? '个人' : (b.company || '');
+    const identity = b.identity === 'company' ? '公司' : b.identity === 'individual' ? '个人' : (b.company || '');
     line(fullName + ' · ' + identity);
+    if (b.scale) line('规模：' + b.scale);
     if (b.industry) line('行业：' + b.industry);
+    if (b.role) line('角色：' + b.role);
+    // 旧数据的兼容展示
     if (b.business) line('业务：' + b.business);
     if (b.position) line('职位：' + b.position);
     if (b.wechat || b.email) {

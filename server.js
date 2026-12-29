@@ -208,9 +208,9 @@ function normalizeBooking(body) {
   const name = str(body.name);
   const title = str(body.title);
   const identity = str(body.identity);
+  let scale = str(body.scale);
   let industry = str(body.industry);
-  let business = str(body.business);
-  let position = str(body.position);
+  let role = str(body.role);
   const wechat = str(body.wechat);
   const email = str(body.email);
   const problem = str(body.problem);
@@ -218,18 +218,18 @@ function normalizeBooking(body) {
 
   if (!name || name.length > 60) throw badRequest('称呼不能为空，且不超过 60 字');
   if (!['先生', '女士'].includes(title)) throw badRequest('请选择先生或女士');
-  if (!['company', 'individual'].includes(identity)) throw badRequest('请选择企业或个人');
+  if (!['company', 'individual'].includes(identity)) throw badRequest('请选择公司或个人');
   if (identity === 'company') {
+    if (!scale) throw badRequest('请选择公司规模');
     if (!industry) throw badRequest('请选择行业');
-    if (!business) throw badRequest('请填写业务');
-    if (!position) throw badRequest('请选择职位');
-    if (industry.length > 60 || business.length > 120 || position.length > 60) {
-      throw badRequest('行业 / 业务 / 职位内容过长');
+    if (!role) throw badRequest('请选择角色');
+    if (scale.length > 40 || industry.length > 80 || role.length > 80) {
+      throw badRequest('规模 / 行业 / 角色内容过长');
     }
   } else {
+    scale = '';
     industry = '';
-    business = '';
-    position = '';
+    role = '';
   }
   if (!wechat && !email) throw badRequest('微信和邮箱至少填一个');
   if (wechat.length > 120) throw badRequest('微信号不能超过 120 字');
@@ -243,13 +243,13 @@ function normalizeBooking(body) {
   if (!SLOT_RE.test(slot)) throw badRequest('时段格式不对');
 
   // company / contact 保留给旧数据/旧展示兼容；新字段才是结构化的信息来源。
-  const company = identity === 'company' ? '企业' : '个人';
+  const company = identity === 'company' ? '公司' : '个人';
   const contact = [
     wechat ? '微信：' + wechat : '',
     email ? '邮箱：' + email : '',
   ].filter(Boolean).join('；');
   return {
-    name, title, company, contact, identity, industry, business, position,
+    name, title, company, contact, identity, scale, industry, role,
     wechat, email, problem, slot, consent: body.consent ? 1 : 0,
   };
 }
@@ -311,11 +311,11 @@ async function handler(req, res) {
       const now = nowIso();
       try {
         db.prepare(
-          `INSERT INTO bookings (id, name, title, company, contact, identity, industry, business, position, wechat, email, problem, consent, slot, slot_end, status, created_at, updated_at, ip)
+          `INSERT INTO bookings (id, name, title, company, contact, identity, scale, industry, role, wechat, email, problem, consent, slot, slot_end, status, created_at, updated_at, ip)
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
         ).run(
           id, body.name, body.title, body.company, body.contact, body.identity,
-          body.industry, body.business, body.position, body.wechat, body.email,
+          body.scale, body.industry, body.role, body.wechat, body.email,
           body.problem, body.consent, body.slot, addMinutes(time, 60), 'pending', now, now, ip
         );
       } catch (err) {

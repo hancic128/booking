@@ -165,15 +165,21 @@
     outline:none;border-color:var(--green);box-shadow:0 0 0 3px rgba(21,86,69,.14);
   }
   textarea{min-height:110px;resize:vertical}
-  .name-row{display:flex;gap:8px}
+  .name-row{display:flex;gap:8px;align-items:center}
   .name-row input{flex:1;min-width:0}
-  .name-row select{flex:0 0 118px}
-  .seg{display:flex;gap:8px}
-  .seg label{flex:1;margin:0;font-weight:500;font-size:14px;cursor:pointer;position:relative}
-  .seg input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
-  .seg span{display:flex;align-items:center;justify-content:center;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;font-weight:600}
-  .seg input:checked + span{background:var(--green);border-color:var(--green);color:#fff}
-  .seg input:focus-visible + span{outline:2px solid var(--green);outline-offset:2px}
+  .name-row .switch{flex:0 0 auto}
+  .switch{position:relative;display:inline-grid;grid-template-columns:1fr 1fr;padding:3px;border-radius:999px;background:#ece7da;border:1px solid var(--line);min-width:118px}
+  .switch::before{content:"";position:absolute;top:3px;bottom:3px;left:3px;width:calc(50% - 3px);border-radius:999px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.12);transition:transform .2s ease, opacity .2s ease}
+  .switch.on-right::before{transform:translateX(100%)}
+  .switch.empty::before{opacity:0}
+  .switch label{position:relative;z-index:1;margin:0;font-weight:500;font-size:13px;cursor:pointer;display:block}
+  .switch input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+  .switch span{display:flex;align-items:center;justify-content:center;padding:7px 12px;border-radius:999px;color:var(--muted);font-weight:600;transition:color .2s ease;white-space:nowrap}
+  .switch input:checked + span{color:var(--ink)}
+  .switch input:focus-visible + span{outline:2px solid var(--green);outline-offset:2px}
+  .switch.switch-wide{display:grid;width:100%;min-width:0}
+  .switch.switch-wide span{padding:10px 12px;font-size:14px}
+  .custom-input{margin-top:8px}
   .char-count{font-size:12px;color:var(--muted);margin:6px 0 0}
   .char-count.ok{color:var(--green);font-weight:600}
 
@@ -296,26 +302,36 @@
 
       <div class="step" data-step="2">
         <p class="q">先认识一下</p>
-        <p class="q-hint">称呼、企业或个人；如果是公司，再补行业、业务、职位。</p>
+        <p class="q-hint">先选公司/个人类型；公司需要再补规模、行业、角色。</p>
+        <div class="field">
+          <div class="field-label">公司 / 个人</div>
+          <div class="switch switch-wide" role="radiogroup" aria-label="公司或个人">
+            <label><input type="radio" name="identity" value="company"><span>公司</span></label>
+            <label><input type="radio" name="identity" value="individual"><span>个人</span></label>
+          </div>
+        </div>
         <div class="field">
           <label for="name">称呼</label>
           <div class="name-row">
             <input id="name" type="text" autocomplete="name" placeholder="姓名 / 怎么称呼你">
-            <select id="title" aria-label="称谓">
-              <option value="">先生/女士</option>
-              <option value="先生">先生</option>
-              <option value="女士">女士</option>
-            </select>
-          </div>
-        </div>
-        <div class="field">
-          <div class="field-label">身份</div>
-          <div class="seg" role="radiogroup" aria-label="身份">
-            <label><input type="radio" name="identity" value="individual" checked><span>个人</span></label>
-            <label><input type="radio" name="identity" value="company"><span>企业</span></label>
+            <div class="switch" role="radiogroup" aria-label="称谓">
+              <label><input type="radio" name="title" value="先生"><span>先生</span></label>
+              <label><input type="radio" name="title" value="女士"><span>女士</span></label>
+            </div>
           </div>
         </div>
         <div id="companyFields" hidden>
+          <div class="field">
+            <label for="scale">规模</label>
+            <select id="scale">
+              <option value="">请选择公司规模</option>
+              <option>1–10 人</option>
+              <option>11–50 人</option>
+              <option>51–200 人</option>
+              <option>201–1000 人</option>
+              <option>1000 人以上</option>
+            </select>
+          </div>
           <div class="field">
             <label for="industry">行业</label>
             <select id="industry">
@@ -329,17 +345,14 @@
               <option>通信 / 电信</option>
               <option>媒体 / 内容</option>
               <option>企业服务</option>
-              <option>其他</option>
+              <option value="__custom__">其他（自定义）</option>
             </select>
+            <input id="industryCustom" class="custom-input" type="text" placeholder="填写行业" hidden>
           </div>
           <div class="field">
-            <label for="business">业务</label>
-            <input id="business" type="text" placeholder="主营业务 / 产品，如：跨境电商、SaaS、线下连锁">
-          </div>
-          <div class="field">
-            <label for="position">职位</label>
-            <select id="position">
-              <option value="">请选择职位</option>
+            <label for="role">角色</label>
+            <select id="role">
+              <option value="">请选择角色</option>
               <option>创始人 / 老板</option>
               <option>高管 / 合伙人</option>
               <option>部门负责人</option>
@@ -347,8 +360,9 @@
               <option>技术 / 研发</option>
               <option>运营 / 市场</option>
               <option>数据 / 分析</option>
-              <option>其他</option>
+              <option value="__custom__">其他（自定义）</option>
             </select>
+            <input id="roleCustom" class="custom-input" type="text" placeholder="填写角色" hidden>
           </div>
         </div>
       </div>
@@ -383,9 +397,9 @@
           <div class="row"><dt>时间</dt><dd id="rvSlot"></dd><button type="button" class="edit" data-jump="1">改</button></div>
           <div class="row"><dt>称呼</dt><dd id="rvName"></dd><button type="button" class="edit" data-jump="2">改</button></div>
           <div class="row"><dt>身份</dt><dd id="rvIdentity"></dd><button type="button" class="edit" data-jump="2">改</button></div>
+          <div class="row" id="rvScaleRow"><dt>规模</dt><dd id="rvScale"></dd><button type="button" class="edit" data-jump="2">改</button></div>
           <div class="row" id="rvIndustryRow"><dt>行业</dt><dd id="rvIndustry"></dd><button type="button" class="edit" data-jump="2">改</button></div>
-          <div class="row" id="rvBusinessRow"><dt>业务</dt><dd id="rvBusiness"></dd><button type="button" class="edit" data-jump="2">改</button></div>
-          <div class="row" id="rvPositionRow"><dt>职位</dt><dd id="rvPosition"></dd><button type="button" class="edit" data-jump="2">改</button></div>
+          <div class="row" id="rvRoleRow"><dt>角色</dt><dd id="rvRole"></dd><button type="button" class="edit" data-jump="2">改</button></div>
           <div class="row"><dt>微信</dt><dd id="rvWechat"></dd><button type="button" class="edit" data-jump="3">改</button></div>
           <div class="row"><dt>邮箱</dt><dd id="rvEmail"></dd><button type="button" class="edit" data-jump="3">改</button></div>
           <div class="row"><dt>问题</dt><dd id="rvProblem"></dd><button type="button" class="edit" data-jump="4">改</button></div>
@@ -433,15 +447,43 @@
 
   function currentIdentity() {
     const checked = document.querySelector('input[name="identity"]:checked');
-    return checked ? checked.value : 'individual';
+    return checked ? checked.value : '';
+  }
+
+  function currentTitle() {
+    const checked = document.querySelector('input[name="title"]:checked');
+    return checked ? checked.value : '';
   }
 
   function displayName() {
-    return $('name').value.trim() + ($('title').value || '');
+    return $('name').value.trim() + currentTitle();
+  }
+
+  function syncSwitch(el) {
+    const radios = Array.from(el.querySelectorAll('input[type="radio"]'));
+    const checked = radios.findIndex((r) => r.checked);
+    el.classList.toggle('empty', checked < 0);
+    el.classList.toggle('on-right', checked === 1);
   }
 
   function syncIdentity() {
     $('companyFields').hidden = currentIdentity() !== 'company';
+  }
+
+  function syncCustom(selectId, inputId) {
+    $(inputId).hidden = $(selectId).value !== '__custom__';
+  }
+
+  function customValue(selectId, inputId) {
+    return $(selectId).value === '__custom__' ? $(inputId).value.trim() : $(selectId).value;
+  }
+
+  function currentIndustry() {
+    return customValue('industry', 'industryCustom');
+  }
+
+  function currentRole() {
+    return customValue('role', 'roleCustom');
   }
 
   function updateProblemCount() {
@@ -605,13 +647,13 @@
     const isCompany = currentIdentity() === 'company';
     $('rvSlot').textContent = selectedSlot ? selectedSlot.label : '';
     $('rvName').textContent = displayName();
-    $('rvIdentity').textContent = isCompany ? '企业' : '个人';
+    $('rvIdentity').textContent = isCompany ? '公司' : '个人';
+    $('rvScaleRow').hidden = !isCompany;
     $('rvIndustryRow').hidden = !isCompany;
-    $('rvBusinessRow').hidden = !isCompany;
-    $('rvPositionRow').hidden = !isCompany;
-    $('rvIndustry').textContent = $('industry').value;
-    $('rvBusiness').textContent = $('business').value.trim();
-    $('rvPosition').textContent = $('position').value;
+    $('rvRoleRow').hidden = !isCompany;
+    $('rvScale').textContent = $('scale').value;
+    $('rvIndustry').textContent = currentIndustry();
+    $('rvRole').textContent = currentRole();
     $('rvWechat').textContent = $('wechat').value.trim() || '未填写';
     $('rvEmail').textContent = $('email').value.trim() || '未填写';
     $('rvProblem').textContent = $('problem').value.trim();
@@ -632,13 +674,19 @@
       return true;
     }
     if (n === 2) {
+      if (!currentIdentity()) return fail('请先选择公司或个人。');
       if (!$('name').value.trim()) return fail('还没填称呼。', 'name');
-      if (!$('title').value) return fail('请选择先生或女士。', 'title');
-      if (!['company', 'individual'].includes(currentIdentity())) return fail('请选择企业或个人。');
+      if (!currentTitle()) return fail('请选择先生或女士。');
       if (currentIdentity() === 'company') {
+        if (!$('scale').value) return fail('请选择公司规模。', 'scale');
         if (!$('industry').value) return fail('请选择行业。', 'industry');
-        if (!$('business').value.trim()) return fail('请填写业务（主营业务 / 产品）。', 'business');
-        if (!$('position').value) return fail('请选择职位。', 'position');
+        if ($('industry').value === '__custom__' && !$('industryCustom').value.trim()) {
+          return fail('请填写自定义行业。', 'industryCustom');
+        }
+        if (!$('role').value) return fail('请选择角色。', 'role');
+        if ($('role').value === '__custom__' && !$('roleCustom').value.trim()) {
+          return fail('请填写自定义角色。', 'roleCustom');
+        }
       }
       return true;
     }
@@ -674,10 +722,10 @@
     const lines = [
       '预约时间：' + p.slotLabel + '（北京时间）',
       '称呼：' + p.name + p.title,
-      '身份：' + (p.identity === 'company' ? '企业' : '个人'),
+      '身份：' + (p.identity === 'company' ? '公司' : '个人'),
     ];
     if (p.identity === 'company') {
-      lines.push('行业：' + p.industry, '业务：' + p.business, '职位：' + p.position);
+      lines.push('规模：' + p.scale, '行业：' + p.industry, '角色：' + p.role);
     }
     if (p.wechat) lines.push('微信：' + p.wechat);
     if (p.email) lines.push('邮箱：' + p.email);
@@ -691,11 +739,11 @@
     const isCompany = identity === 'company';
     const payload = {
       name: $('name').value.trim(),
-      title: $('title').value,
+      title: currentTitle(),
       identity,
-      industry: isCompany ? $('industry').value : '',
-      business: isCompany ? $('business').value.trim() : '',
-      position: isCompany ? $('position').value : '',
+      scale: isCompany ? $('scale').value : '',
+      industry: isCompany ? currentIndustry() : '',
+      role: isCompany ? currentRole() : '',
       wechat: $('wechat').value.trim(),
       email: $('email').value.trim(),
       problem: $('problem').value.trim(),
@@ -749,6 +797,9 @@
   async function resetBooking() {
     $('wizardForm').reset();
     syncIdentity();
+    syncCustom('industry', 'industryCustom');
+    syncCustom('role', 'roleCustom');
+    document.querySelectorAll('.switch').forEach(syncSwitch);
     updateProblemCount();
     selectedSlot = null;
     selectedDateStr = null;
@@ -790,9 +841,15 @@
   document.querySelectorAll('.edit').forEach((btn) => {
     btn.addEventListener('click', () => showStep(Number(btn.dataset.jump)));
   });
+  document.querySelectorAll('.switch input[type="radio"]').forEach((el) => {
+    el.addEventListener('change', () => syncSwitch(el.closest('.switch')));
+  });
+  document.querySelectorAll('.switch').forEach(syncSwitch);
   document.querySelectorAll('input[name="identity"]').forEach((el) => {
     el.addEventListener('change', syncIdentity);
   });
+  $('industry').addEventListener('change', () => syncCustom('industry', 'industryCustom'));
+  $('role').addEventListener('change', () => syncCustom('role', 'roleCustom'));
   $('problem').addEventListener('input', updateProblemCount);
   $('resetBtn').addEventListener('click', resetBooking);
   $('copyBtn').addEventListener('click', async () => {
@@ -804,6 +861,8 @@
   });
 
   // ---------- 初始化 ----------
+  syncCustom('industry', 'industryCustom');
+  syncCustom('role', 'roleCustom');
   syncIdentity();
   updateProblemCount();
   showStep(1, false);
