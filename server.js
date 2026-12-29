@@ -25,6 +25,8 @@ const MIN_PROBLEM_LEN = 40;
 const BOOKING_RATE_LIMIT = Number(process.env.BOOKING_RATE_LIMIT || 8);
 const BOOKING_RATE_WINDOW_MS = Number(process.env.BOOKING_RATE_WINDOW_MS || 10 * 60 * 1000);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const NOTIFY_WEBHOOK_URL = process.env.NOTIFY_WEBHOOK_URL || '';
+const NOTIFY_WEBHOOK_TOKEN = process.env.NOTIFY_WEBHOOK_TOKEN || '';
 
 // ---------- 基础工具 ----------
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -260,6 +262,57 @@ function bookingPayload(row) {
   return { ...row, consent: !!row.consent };
 }
 
+// ---------- 通知（Bluebird webhook → Bark / 飞书等） ----------
+async function notifyWebhook(title, body, event) {
+  if (!NOTIFY_WEBHOOK_URL || !NOTIFY_WEBHOOK_TOKEN) return;
+  try {
+    const res = await fetch(NOTIFY_WEBHOOK_URL, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'authorization': 'Bearer ' + NOTIFY_WEBHOOK_TOKEN,
+      },
+      body: JSON.stringify({ title, body, event }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) console.warn('通知发送失败：HTTP ' + res.status);
+  } catch (err) {
+    console.warn('通知发送失败：' + (err && err.message ? err.message : err));
+  }
+}
+
+function bookingNotifyText(row) {
+  const fullName = (row.name || '') + (row.title || '');
+  const identity = row.identity === 'company' ? '公司' : row.identity === 'individual' ? '个人' : (row.company || '');
+  const lines = [
+    '时间：' + row.slot + '–' + (row.slot_end || '') + '（北京时间）',
+    '称呼：' + fullName + (identity ? ' · ' + identity : ''),
+  ];
+  if (row.scale) lines.push('规模：' + row.scale);
+  if (row.industry) lines.push('行业：' + row.industry);
+  if (row.role) lines.push('角色：' + row.role);
+  if (row.wechat) lines.push('微信：' + row.wechat);
+  if (row.email) lines.push('邮箱：' + row.email);
+  if (row.problem) lines.push('问题：' + row.problem);
+  if (row.note) lines.push('备注：' + row.note);
+  if (row.consent) lines.push('案例展示：同意（脱敏）');
+  lines.push('管理后台：https://consult.hancic.site/admin');
+  return lines.join('\n');
+}
+
+function notifyBooking(action, row) {
+  const labels = {
+    created: '新预约',
+    confirmed: '预约已确认',
+    cancelled: '预约已取消',
+    restored: '预约已恢复为待确认',
+    deleted: '预约已删除',
+  };
+  const fullName = (row.name || '') + (row.title || '');
+  const title = (labels[action] || '预约变动') + ' · ' + row.slot + ' · ' + fullName;
+  void notifyWebhook(title, bookingNotifyText(row), 'booking.' + action);
+}
+
 // ---------- 路由 ----------
 async function handler(req, res) {
   try {
@@ -312,6 +365,7 @@ async function handler(req, res) {
       }
       const id = randomBytes(8).toString('hex');
       const now = nowIso();
+      const slotEnd = addMinutes(time, 60);
       try {
         db.prepare(
           `INSERT INTO bookings (id, name, title, company, contact, identity, scale, industry, role, wechat, email, problem, note, consent, slot, slot_end, status, created_at, updated_at, ip)
@@ -319,7 +373,7 @@ async function handler(req, res) {
         ).run(
           id, body.name, body.title, body.company, body.contact, body.identity,
           body.scale, body.industry, body.role, body.wechat, body.email,
-          body.problem, body.note, body.consent, body.slot, addMinutes(time, 60), 'pending', now, now, ip
+          body.problem, body.note, body.consent, body.slot, slotEnd, 'pending', now, now, ip
         );
       } catch (err) {
         if (String(err && err.message).includes('UNIQUE')) {
@@ -327,7 +381,13 @@ async function handler(req, res) {
         }
         throw err;
       }
-      return send(res, 201, { ok: true, id, slot: body.slot, slotEnd: addMinutes(time, 60) });
+      notifyBooking('created', {
+        id, name: body.name, title: body.title, company: body.company, identity: body.identity,
+        scale: body.scale, industry: body.industry, role: body.role,
+        wechat: body.wechat, email: body.email, problem: body.problem, note: body.note,
+        consent: body.consent, slot: body.slot, slot_end: slotEnd,
+      });
+      return send(res, 201, { ok: true, id, slot: body.slot, slotEnd });
     }
 
     // 管理接口：由前置 nginx（Authelia）保护，应用内不再做认证
@@ -373,8 +433,8 @@ async function handler(req, res) {
         const body = await readBody(req);
         const status = typeof body.status === 'string' ? body.status : '';
         if (!STATUSES.has(status)) throw badRequest('状态不对');
-        const exists = db.prepare('SELECT id FROM bookings WHERE id = ?').get(id);
-        if (!exists) return send(res, 404, { error: '这条预约不存在' });
+        const before = db.prepare('SELECT * FROM bookings WHERE id = ?').get(id);
+        if (!before) return send(res, 404, { error: '这条预约不存在' });
         try {
           db.prepare('UPDATE bookings SET status = ?, updated_at = ? WHERE id = ?').run(status, nowIso(), id);
         } catch (err) {
@@ -384,13 +444,19 @@ async function handler(req, res) {
           throw err;
         }
         const row = db.prepare('SELECT * FROM bookings WHERE id = ?').get(id);
+        if (before.status !== status) {
+          const action = status === 'confirmed' ? 'confirmed' : status === 'cancelled' ? 'cancelled' : 'restored';
+          notifyBooking(action, row);
+        }
         return send(res, 200, { ok: true, booking: bookingPayload(row) });
       }
 
       if (m && method === 'DELETE') {
         const id = m[1];
-        const info = db.prepare('DELETE FROM bookings WHERE id = ?').run(id);
-        if (!info.changes) return send(res, 404, { error: '这条预约不存在' });
+        const row = db.prepare('SELECT * FROM bookings WHERE id = ?').get(id);
+        if (!row) return send(res, 404, { error: '这条预约不存在' });
+        db.prepare('DELETE FROM bookings WHERE id = ?').run(id);
+        notifyBooking('deleted', row);
         return send(res, 200, { ok: true });
       }
     }

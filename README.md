@@ -77,6 +77,7 @@ Node 版本要求 ≥ 22.5（`node:sqlite`）。当前线上镜像是 Node 24。
 | `APP_VERSION` | 版本号，用于 `/api/health`，compose 里传镜像 tag |
 | `TRUST_PROXY` | `1` 时信任 nginx 写入的 `X-Real-IP`（线上开启，用于限速和记录真实 IP） |
 | `BOOKING_RATE_LIMIT` | 预约限速次数，默认 8 次 / 10 分钟 / IP（测试环境可调高） |
+| `NOTIFY_WEBHOOK_URL` / `NOTIFY_WEBHOOK_TOKEN` | 通知网关：新预约 / 确认 / 取消 / 恢复 / 删除时 POST 到 Bluebird 通用来源（Bearer token）。留空则静默跳过通知 |
 | `TLS_CERT` / `TLS_KEY` | 给了就由 Node 直接开 HTTPS（本地调试用；线上 TLS 由 nginx 终结） |
 
 ## 预约流程（5 步）
@@ -87,7 +88,8 @@ Node 版本要求 ≥ 22.5（`node:sqlite`）。当前线上镜像是 Node 24。
 信息收集字段：
 
 - 称呼：姓名 + 先生 / 女士
-- 身份：公司 / 个人（先选，二选一滑动切换）；选择公司时必须填规模、行业、角色
+- 身份：公司 / 个人（先选，二选一滑动切换；默认「个人」）；选择公司时必须填规模、行业、角色
+- 称呼：姓名 + 先生/女士左右滑动切换（默认「先生」）
 - 公司字段：规模单选；行业、角色均为单选 + 自定义（选「其他（自定义）」后可填写）
 - 所有下拉框（预约页的公司字段、后台的关闭日期 / 提前开放天数 / 开始时间）都用 `ui.js` 的自定义控件，不使用原生 select / date 控件
 - 联系方式：微信、邮箱分开采集，至少填一个（邮箱会校验格式）
@@ -119,7 +121,8 @@ Node 版本要求 ≥ 22.5（`node:sqlite`）。当前线上镜像是 Node 24。
 - 时区固定北京时间；同一时段防重复预约靠 SQLite 部分唯一索引。
 - 信息收集字段在服务端校验；`server.js` 的 `MIN_PROBLEM_LEN` 控制问题最少字数。
 - 老库启动时自动补 `title / identity / scale / industry / role / wechat / email` 列（旧 `business / position` 列保留兼容展示）。
-- 有人预约后不会自动通知你，需要打开后台看；要通知可以后续加邮件 / webhook。
+- 预约通知：新预约、确认、取消、恢复、删除都会通过 Bluebird 通用来源推送（当前渠道 BarkOnMyIPhone + AIWebChat）。
+- 通知失败只记日志，不影响预约主流程；未配置 `NOTIFY_WEBHOOK_*` 时静默跳过。
 - 限速：预约 8 次 / 10 分钟 / IP（线上按 nginx 传入的 `X-Real-IP` 计）。
 - 身份文案：寒蝉 · 10+ 年数据 / 后端 / 架构。
 
