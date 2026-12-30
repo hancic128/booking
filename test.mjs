@@ -75,7 +75,7 @@ try {
   assert.match(page.text, /favicon\.ico/);
   assert.match(page.text, /favicon\.svg/);
   assert.match(page.text, /hancic-mark\.svg/);
-  assert.match(page.text, /hancic-mark-light\.svg/);
+  assert.match(page.text, /booking-mark\.svg/);
   assert.doesNotMatch(page.text, /扫码打开预约页/);
   const adminPage = await req('/admin');
   assert.equal(adminPage.status, 200);
@@ -108,7 +108,7 @@ try {
   const faviconSvg = await fetch(base + '/favicon.svg');
   assert.equal(faviconSvg.status, 200);
   assert.match(faviconSvg.headers.get('content-type') || '', /image\/svg\+xml/);
-  for (const asset of ['hancic-mark.svg', 'hancic-mark-light.svg']) {
+  for (const asset of ['hancic-mark.svg', 'booking-mark.svg']) {
     const mark = await fetch(base + '/' + asset);
     assert.equal(mark.status, 200);
     assert.match(mark.headers.get('content-type') || '', /image\/svg\+xml/);

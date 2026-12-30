@@ -577,7 +577,7 @@ async function handler(req, res) {
       if (path === '/favicon.png') return sendAsset(res, 'favicon.png', 'image/png', method === 'HEAD', 'no-cache');
       if (path === '/favicon.svg') return sendAsset(res, 'favicon.svg', 'image/svg+xml; charset=utf-8', method === 'HEAD', 'no-cache');
       if (path === '/hancic-mark.svg') return sendAsset(res, 'hancic-mark.svg', 'image/svg+xml; charset=utf-8', method === 'HEAD', 'no-cache');
-      if (path === '/hancic-mark-light.svg') return sendAsset(res, 'hancic-mark-light.svg', 'image/svg+xml; charset=utf-8', method === 'HEAD', 'no-cache');
+      if (path === '/booking-mark.svg') return sendAsset(res, 'booking-mark.svg', 'image/svg+xml; charset=utf-8', method === 'HEAD', 'no-cache');
     }
 
     if (path === '/api/health' && method === 'GET') {

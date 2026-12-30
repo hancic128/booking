@@ -9,7 +9,7 @@ RUN apk add --no-cache tzdata \
 
 WORKDIR /app
 COPY package.json ./
-COPY server.js db.js mailer.js index.html admin.html booking.html ui.js qr.png qr.svg favicon.svg favicon.ico favicon.png hancic-mark.svg hancic-mark-light.svg ./
+COPY server.js db.js mailer.js index.html admin.html booking.html ui.js qr.png qr.svg favicon.svg favicon.ico favicon.png hancic-mark.svg booking-mark.svg ./
 RUN mkdir -p /app/data
 
 ENV NODE_ENV=production \
