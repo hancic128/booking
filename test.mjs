@@ -179,7 +179,7 @@ try {
   assert.equal(r.status, 200);
   assert.match(r.text, /预约码/);
   assert.match(r.text, /class="stamp"/);
-  assert.match(r.text, /hancic-mark\.svg/);
+  assert.match(r.text, /booking-mark\.svg/);
 
   // 时间冲突检测：与已约时段重叠的 30 分钟档位也不可约
   const overlapNext = add30(day.times[0]);

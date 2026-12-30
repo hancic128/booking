@@ -17,7 +17,7 @@ booking/
   ui.js           自定义下拉控件（替代原生 select，两个页面共用）
   favicon.svg / favicon.ico / favicon.png 新 favicon（咨询预约：对话气泡 + 对勾）
   booking-mark.svg 网站 logo（对话气泡 + 对勾，深色背景用）
-  hancic-mark.svg  Hancic 品牌 logo（仅头像 / 落款用）
+  hancic-mark.svg  Hancic 品牌 logo（仅公开页头像用）
   qr.png / qr.svg 预约页二维码（公开可访问：/qr.png、/qr.svg）
   Dockerfile      运行镜像（node:24-alpine）
   .github/workflows/release.yml  打 tag → 测试 → 推 ghcr → 触发 app-deploy
