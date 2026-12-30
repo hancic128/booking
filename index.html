@@ -48,6 +48,7 @@
     display:flex;align-items:center;justify-content:space-between;
   }
   .brand{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;letter-spacing:.02em;color:var(--cream)}
+  .brand-logo{width:20px;height:20px;display:block;flex:0 0 auto}
   .brand-dot{width:8px;height:8px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 4px rgba(232,161,60,.18)}
 
   .hero-inner{max-width:720px;margin:0 auto;padding:26px 20px 0}
@@ -71,10 +72,8 @@
     padding:12px 14px;border-radius:14px;
     border:1px solid rgba(245,240,227,.14);background:rgba(255,255,255,.05);
   }
-  .avatar{
-    flex:0 0 auto;width:42px;height:42px;border-radius:50%;background:var(--amber);
-    color:#1d1a12;display:grid;place-items:center;font-weight:700;font-size:18px;
-  }
+  .avatar{flex:0 0 auto;width:42px;height:42px;border-radius:50%;background:#fff;display:grid;place-items:center;padding:7px;box-shadow:inset 0 0 0 1px rgba(21,86,69,.12)}
+  .avatar img{width:100%;height:100%;object-fit:contain;display:block}
   .me-name{margin:0 0 4px;font-size:14px;font-weight:650;color:var(--cream)}
   .me-desc{margin:0;font-size:12.5px;line-height:1.6;color:rgba(245,240,227,.7)}
 
@@ -90,9 +89,8 @@
   .micro{margin:10px 0 0;font-size:12.5px;color:rgba(245,240,227,.55)}
   .hero-cta-row{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap}
   .hero-cta-main{flex:1 1 220px;min-width:0}
-  .hero-qr{flex:0 0 auto;background:#fff;border-radius:14px;padding:8px;text-align:center;box-shadow:0 12px 30px rgba(0,0,0,.22)}
+  .hero-qr{flex:0 0 auto;background:#fff;border-radius:14px;padding:7px;line-height:0;box-shadow:0 12px 30px rgba(0,0,0,.22)}
   .hero-qr img{display:block;width:96px;height:96px;border-radius:8px}
-  .hero-qr span{display:block;margin-top:5px;font-size:11px;line-height:1.2;font-weight:600;color:#1b211d}
   .success-booking{margin:18px 0 0;padding:14px;border:1px solid var(--line);border-radius:14px;background:#fff}
   .booking-code{font-size:24px;font-weight:700;letter-spacing:.08em;margin:2px 0 8px}
   .success-link{margin:0;font-size:13.5px}
@@ -265,13 +263,14 @@
     html{scroll-behavior:auto}
   }
 </style>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" href="/favicon.png" type="image/png">
 </head>
 <body>
 <section class="hero">
   <nav class="topbar">
-    <span class="brand"><span class="brand-dot"></span>数据 × AI 免费咨询</span>
+    <span class="brand"><img class="brand-logo" src="/hancic-mark-light.svg" alt="" width="20" height="20">数据 × AI 免费咨询</span>
   </nav>
   <div class="hero-inner">
     <p class="kicker">免费 · 60 分钟 · 一对一</p>
@@ -280,7 +279,7 @@
 
     <!-- 身份：改「寒蝉」和头像字「蝉」即可 -->
     <div class="me">
-      <div class="avatar" aria-hidden="true">蝉</div>
+      <div class="avatar" aria-hidden="true"><img src="/hancic-mark.svg" alt=""></div>
       <div class="me-body">
         <p class="me-name">寒蝉 · 10+ 年数据 / 后端 / 架构</p>
         <p class="me-desc">待过外企和大厂，做过电信、视频服务、供应链业务。擅长把需求拆成可验证的小步骤，判断“做不做得成、先做哪步、大概多少投入”。</p>
@@ -311,7 +310,6 @@
       </div>
       <div class="hero-qr">
         <img src="/qr.png" alt="预约页二维码" width="96" height="96">
-        <span>扫码打开预约页</span>
       </div>
     </div>
   </div>

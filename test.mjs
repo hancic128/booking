@@ -73,12 +73,18 @@ try {
   assert.match(page.text, /邮箱（必填）/);
   assert.match(page.text, /class="hero-qr"/);
   assert.match(page.text, /favicon\.ico/);
+  assert.match(page.text, /favicon\.svg/);
+  assert.match(page.text, /hancic-mark\.svg/);
+  assert.match(page.text, /hancic-mark-light\.svg/);
+  assert.doesNotMatch(page.text, /扫码打开预约页/);
   const adminPage = await req('/admin');
   assert.equal(adminPage.status, 200);
   assert.match(adminPage.text, /管理后台|预约管理/);
   assert.doesNotMatch(adminPage.text, /管理密码/);
   assert.match(adminPage.text, /通知/);
   assert.match(adminPage.text, /notifyWebhookUrl/);
+  assert.match(adminPage.text, /toggleNotifyToken/);
+  assert.match(adminPage.text, /type="password"/);
   assert.match(adminPage.text, /favicon\.ico/);
   assert.doesNotMatch(adminPage.text, /分享/);
   assert.doesNotMatch(adminPage.text, /二维码/);
@@ -99,6 +105,14 @@ try {
   const faviconPng = await fetch(base + '/favicon.png');
   assert.equal(faviconPng.status, 200);
   assert.match(faviconPng.headers.get('content-type') || '', /image\/png/);
+  const faviconSvg = await fetch(base + '/favicon.svg');
+  assert.equal(faviconSvg.status, 200);
+  assert.match(faviconSvg.headers.get('content-type') || '', /image\/svg\+xml/);
+  for (const asset of ['hancic-mark.svg', 'hancic-mark-light.svg']) {
+    const mark = await fetch(base + '/' + asset);
+    assert.equal(mark.status, 200);
+    assert.match(mark.headers.get('content-type') || '', /image\/svg\+xml/);
+  }
 
   // 可约时段
   const slots = await req('/api/slots');
@@ -164,6 +178,8 @@ try {
   r = await req('/booking/' + code1);
   assert.equal(r.status, 200);
   assert.match(r.text, /预约码/);
+  assert.match(r.text, /class="stamp"/);
+  assert.match(r.text, /hancic-mark\.svg/);
 
   // 时间冲突检测：与已约时段重叠的 30 分钟档位也不可约
   const overlapNext = add30(day.times[0]);

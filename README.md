@@ -15,6 +15,8 @@ booking/
   mailer.js       极简 SMTP over TLS 发信（零依赖）
   test.mjs        接口端到端测试
   ui.js           自定义下拉控件（替代原生 select，两个页面共用）
+  favicon.svg / favicon.ico / favicon.png 新 favicon（无文字几何品牌标）
+  hancic-mark.svg / hancic-mark-light.svg  Hancic 品牌 logo（深色/浅色变体）
   qr.png / qr.svg 预约页二维码（公开可访问：/qr.png、/qr.svg）
   Dockerfile      运行镜像（node:24-alpine）
   .github/workflows/release.yml  打 tag → 测试 → 推 ghcr → 触发 app-deploy
@@ -126,9 +128,9 @@ cancelled（已取消）
   可确认 / 完成 / 取消（填理由）/ 重新打开 / 恢复 / 删除。
 - **可约时间**：每周时段（开始时间只能 `:00` / `:30`，每个 60 分钟）、关闭日期、
   提前开放天数（最小 3，最大 90）。保存后预约页即时生效。
-- **通知**：配置 Bluebird 通用来源的 webhook URL 和 token（首次启动用环境变量种子化）；
-  接收渠道在 Bluebird 面板里配置该来源。预约变动（新预约 / 确认 / 完成 / 取消 / 恢复 / 重新打开 / 删除）
-  都会 POST 到该 webhook。
+- **通知**：配置 Bluebird 通用来源的 webhook URL 和 token（首次启动用环境变量种子化；token 支持
+  明文/密文切换）；接收渠道在 Bluebird 面板里配置该来源。预约变动（新预约 / 确认 / 完成 / 取消 /
+  恢复 / 重新打开 / 删除）都会 POST 到该 webhook。
 - **二维码**：不再放在后台；已嵌入预约页 hero 区域右下角。
 
 ## 邮件
@@ -147,7 +149,8 @@ cancelled（已取消）
   列，并把旧预约补上预约码。
 - 信息收集字段在服务端校验；`server.js` 的 `MIN_PROBLEM_LEN` 控制问题最少字数。
 - 通知失败只记日志；未配置 webhook/token 时静默跳过；配置在后台「通知」页（DB 里的值优先）。
-- 三个页面都使用同一套 favicon（`/favicon.ico`、`/favicon.png`）。
+- 三个页面都使用同一套 favicon（`/favicon.svg` / `.ico` / `.png`）与品牌 logo；预约页二维码不带说明文字。
+- 访客信息页状态不放小徽章，改为大字印章式水印；预约卡为暖纸底 + 深绿/琥珀配色。
 - 限速：预约 8 次 / 10 分钟 / IP；访客取消 20 次 / 10 分钟 / IP。
 - 身份文案：寒蝉 · 10+ 年数据 / 后端 / 架构。
 

@@ -23,7 +23,8 @@
   app-deploy 配置 `services/booking/`；发布流程 = 打 `v*` tag。
 - 后台登录：nginx + `oauth2-proxy` + Authelia SSO（`/admin`、`/admin/`、`/admin.html`、`/api/admin/*`）。
 - 二维码：`/qr.png`、`/qr.svg`；已嵌入预约页 hero 右下角，不再放后台。
-- favicon：`/favicon.ico`、`/favicon.png`，三个页面共用。
+- favicon：`/favicon.svg` / `.ico` / `.png`（无文字几何标）；品牌 logo：`hancic-mark.svg`、`hancic-mark-light.svg`；三个页面共用。
+- 访客信息页状态：大字印章水印（无小徽章）；预约卡已做高端化样式。
 - nginx 路由：`hancic-nginx` 模板里的 `consult.hancic.site` server 块。
 - `node test.mjs` 通过（接口）。
 
